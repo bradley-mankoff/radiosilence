@@ -6,7 +6,7 @@ ESPN's NBA summary endpoint returns a `videos` array of single-play clips (15 to
 
 ## Context
 
-Bad Game Warning (repo `/Users/bradley_mankoff/Developer/personal_code/bad_game_warning`, server in `app.py`) is a spoiler-free page for a Dallas Mavericks fan deciding whether tonight's game is worth watching from behind. The server never sends the score, clock, quarter, or win-probability percentage to the phone, not even in the page source. The owner wants to add a HIGHLIGHTS link for games, especially games judged "Stay away", plus criteria for which highlights to show, possibly per team. All findings below were gathered on 2026-10-25 against the October 24, 2026 Spurs at Mavericks game (ESPN event `401909858`, final: Spurs 122, Mavericks 106).
+Bad Game Warning (repo `/Users/bradley_mankoff/Developer/projects/radiosilence`, server in `app.py`) is a spoiler-free page for a Dallas Mavericks fan deciding whether tonight's game is worth watching from behind. The server never sends the score, clock, quarter, or win-probability percentage to the phone, not even in the page source. The owner wants to add a HIGHLIGHTS link for games, especially games judged "Stay away", plus criteria for which highlights to show, possibly per team. All findings below were gathered on 2026-10-25 against the October 24, 2026 Spurs at Mavericks game (ESPN event `401909858`, final: Spurs 122, Mavericks 106).
 
 ## 1. ESPN summary `videos` field
 

@@ -1,6 +1,6 @@
 # Monetization research for Bad Game Warning
 
-Bad Game Warning (repo `/Users/bradley_mankoff/Developer/personal_code/bad_game_warning`, server in `app.py`) is a spoiler-free page that tells a Dallas Mavericks fan whether tonight's game is worth watching from behind, using ESPN's public win-probability endpoints. The owner wants to offer it free first to attract users, then add gambling (sports betting) ads. This file is research for planning, and it gives facts, not legal advice. Consult a gaming lawyer before signing any affiliate deal or running any gambling ad.
+Bad Game Warning (repo `/Users/bradley_mankoff/Developer/projects/radiosilence`, server in `app.py`) is a spoiler-free page that tells a Dallas Mavericks fan whether tonight's game is worth watching from behind, using ESPN's public win-probability endpoints. The owner wants to offer it free first to attract users, then add gambling (sports betting) ads. This file is research for planning, and it gives facts, not legal advice. Consult a gaming lawyer before signing any affiliate deal or running any gambling ad.
 
 ## Answer in five sentences
 
