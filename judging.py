@@ -100,9 +100,11 @@ def wins_for_my_team(summary, abbreviation, fan):
 
 
 def no_blowout_losses(summary, abbreviation, fan):
-    """Walk the Readings from Judge from to Freeze at, staying away in the band and freezing after it."""
+    """Walk the Readings from Judge from to Freeze at, staying away at or above the line and freezing
+    after it. Each Reading answers on its own: the opponent's chance at or above the line is Stay away,
+    below it Watch, so the Verdict follows the latest Reading."""
     team_is_home = competitor(summary["header"], abbreviation)["homeAway"] == "home"
-    upper, lower = fan.value("blow_upper") / 100, fan.value("blow_lower") / 100
+    upper = fan.value("blow_upper") / 100
     judge_from, freeze_at = fan.value("judge_from"), fan.value("freeze_at")
     result = NOT_YET
     for moment, reading in readings(summary):
@@ -110,14 +112,7 @@ def no_blowout_losses(summary, abbreviation, fan):
             continue
         if moment > freeze_at:
             break
-        opponent = opponent_chance(reading, team_is_home)
-        if result == DOESNT_FIT:
-            if opponent < lower:  # back to fits only below the lower line
-                result = FITS
-        elif opponent > upper:  # exactly the upper line is not over it
-            result = DOESNT_FIT
-        else:
-            result = FITS
+        result = DOESNT_FIT if opponent_chance(reading, team_is_home) >= upper else FITS
     return result
 
 

@@ -22,7 +22,6 @@ Preset = namedtuple("Preset", "key name sliders final_only", defaults=(False,))
 WINS = Preset("wins", "Wins for my team", (), True)
 BLOW = Preset("blow", "No blowout losses", (
     Slider("blow_upper", "Stay away above", 98, 90, 99, "%"),
-    Slider("blow_lower", "Back to Watch below", 95, 85, 98, "%"),
 ))
 # Close games' last-minutes window runs inside the 4th, so its length stops at the quarter's 12 minutes.
 CLOSE = Preset("close", "Close games", (

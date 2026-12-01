@@ -592,21 +592,21 @@ class JudgingTest(unittest.TestCase):
         row = one_game_row(BOS, [(3, "8:00", 0.01)], team_at_home=True, fan=NO_BLOWOUT_LOSSES)
         self.assertEqual(row["verdict"], "Stay away")
 
-    def test_exactly_the_upper_line_is_not_over_it(self):
+    def test_at_the_line_is_stay_away(self):
         row = one_game_row(BOS, [(3, "8:00", 0.98)], fan=NO_BLOWOUT_LOSSES)
-        self.assertEqual(row["verdict"], "Watch")
-
-    def test_no_blowout_losses_holds_its_band(self):
-        row = one_game_row(BOS, [(2, "5:00", 0.99), (3, "4:00", 0.96)], fan=NO_BLOWOUT_LOSSES)
         self.assertEqual(row["verdict"], "Stay away")
 
-    def test_no_blowout_losses_returns_to_watch_below_the_lower_line(self):
+    def test_no_blowout_losses_follows_the_latest_reading_down(self):
+        row = one_game_row(BOS, [(2, "5:00", 0.99), (3, "4:00", 0.96)], fan=NO_BLOWOUT_LOSSES)
+        self.assertEqual(row["verdict"], "Watch")
+
+    def test_no_blowout_losses_follows_the_latest_reading_up(self):
+        row = one_game_row(BOS, [(2, "5:00", 0.96), (3, "4:00", 0.99)], fan=NO_BLOWOUT_LOSSES)
+        self.assertEqual(row["verdict"], "Stay away")
+
+    def test_no_blowout_losses_returns_to_watch_below_the_line(self):
         row = one_game_row(BOS, [(2, "5:00", 0.99), (3, "4:00", 0.94)], fan=NO_BLOWOUT_LOSSES)
         self.assertEqual(row["verdict"], "Watch")
-
-    def test_exactly_the_lower_line_does_not_release(self):
-        row = one_game_row(BOS, [(2, "5:00", 0.99), (3, "4:00", 0.95)], fan=NO_BLOWOUT_LOSSES)
-        self.assertEqual(row["verdict"], "Stay away")
 
     def test_no_blowout_losses_is_frozen_after_freeze_at(self):
         row = one_game_row(BOS, [(4, "5:05", 0.99), (4, "3:00", 0.01)], fan=NO_BLOWOUT_LOSSES)
@@ -1522,8 +1522,6 @@ class PresetsResponseTest(unittest.TestCase):
         self.assertEqual(answer["presets"][1]["sliders"], [
             {"parameter": "blow_upper", "name": "Stay away above",
              "min": 90, "max": 99, "default": 98, "unit": "%"},
-            {"parameter": "blow_lower", "name": "Back to Watch below",
-             "min": 85, "max": 98, "default": 95, "unit": "%"},
         ])
         self.assertEqual(answer["presets"][2]["sliders"], [
             {"parameter": "close_points", "name": "Close ending within",
@@ -1558,11 +1556,8 @@ class PresetSettingsTest(unittest.TestCase):
         self.assertEqual(self.blow_row([(2, "6:00", 0.99)])["verdict"], "Stay away")
 
     def test_an_out_of_range_slider_value_falls_back_to_its_default(self):
-        # 150 is outside the upper line's 90-99 range, so the default 98 decides and 99% stays Stay away.
+        # 150 is outside the line's 90-99 range, so the default 98 decides and 99% stays Stay away.
         self.assertEqual(self.blow_row([(2, "6:00", 0.99)], "&blow_upper=150")["verdict"], "Stay away")
-        # 10 is outside the lower line's 85-98 range, so the default 95 releases the hold at 94%.
-        self.assertEqual(self.blow_row([(2, "5:00", 0.99), (3, "4:00", 0.94)],
-                                       "&blow_lower=10")["verdict"], "Watch")
 
     def test_an_in_range_slider_value_moves_the_verdict(self):
         # 98.5% is over the shipped 98% line, and under a line the fan moved to 99%.
@@ -1573,8 +1568,8 @@ class PresetSettingsTest(unittest.TestCase):
         answer = json.loads(respond("/presets", NOW, espn(night()))[2])
         upper = next(slider for slider in answer["presets"][1]["sliders"]
                      if slider["parameter"] == "blow_upper")["default"]
-        self.assertEqual(self.blow_row([(3, "8:00", upper / 100)])["verdict"], "Watch")
-        self.assertEqual(self.blow_row([(3, "8:00", (upper + 1) / 100)])["verdict"], "Stay away")
+        self.assertEqual(self.blow_row([(3, "8:00", upper / 100)])["verdict"], "Stay away")
+        self.assertEqual(self.blow_row([(3, "8:00", (upper - 1) / 100)])["verdict"], "Watch")
 
     def preset_row(self, preset, plays, query=""):
         """The DAL row for one live home game against Miami, judged from `preset` and the query's settings.
@@ -2084,7 +2079,7 @@ class CatchUpScreenTest(PageServing):
                                              if tag in ("input", "select")),
                          collections.Counter(["catchup", "teams", "tab",
                                               "presets", "join", "judge_from", "freeze_at",
-                                              "blow_upper", "blow_lower", "close_points", "close_minutes",
+                                              "blow_upper", "close_points", "close_minutes",
                                               "along_points", "along_share", "high_total",
                                               "period", "minutes", "seconds"]))
         self.assertEqual(next(attrs["value"] for tag, attrs in tags(form)
@@ -2268,7 +2263,7 @@ class PresetSetupTest(PageServing):
                           for parameter, attrs in inputs.items()
                           if parameter not in ("judge_from", "freeze_at")
                           and not parameter.startswith("player_")},
-                         {"blow_upper": ("90", "99", "98"), "blow_lower": ("85", "98", "95"),
+                         {"blow_upper": ("90", "99", "98"),
                           "close_points": ("1", "20", "5"), "close_minutes": ("1", "12", "5"),
                           "along_points": ("1", "20", "9"), "along_share": ("1", "99", "66"),
                           "high_total": ("150", "350", "240")})
@@ -2339,7 +2334,7 @@ class PresetSetupTest(PageServing):
         self.assertEqual(collections.Counter(attrs.get("name") for tag, attrs in tags(form)
                                              if tag == "input"),
                          collections.Counter({None: 1, "teams": len(NBA_TEAMS), "presets": 4, "join": 2,
-                                              "blow_upper": 1, "blow_lower": 1, "close_points": 1,
+                                              "blow_upper": 1, "close_points": 1,
                                               "close_minutes": 1, "along_points": 1, "along_share": 1,
                                               "high_total": 1, "judge_from": 1, "freeze_at": 1}))
 
@@ -2353,10 +2348,10 @@ class PresetSetupTest(PageServing):
                               if "data-reset" in attrs], [key])
 
     def test_reset_to_default_returns_to_the_shipped_values(self):
-        rows = slider_rows(self.page("/?setup=1&presets=blow,high&blow_upper=97&blow_lower=90&high_total=300"))
+        rows = slider_rows(self.page("/?setup=1&presets=blow,high&blow_upper=97&high_total=300"))
         self.assertEqual([slider_input(rows[parameter][0])["data-default"]
-                          for parameter in ("blow_upper", "blow_lower", "high_total")],
-                         ["98", "95", "240"])
+                          for parameter in ("blow_upper", "high_total")],
+                         ["98", "240"])
 
     def test_the_overtime_warning_warns_that_a_watchs_timing_can_hint_at_overtime(self):
         setup = self.page("/?setup=1&presets=wins")
@@ -2417,7 +2412,7 @@ class PresetSetupTest(PageServing):
         card = cards(self.page("/?teams=BOS&presets=blow,close&join=AND"
                                "&blow_upper=97&close_points=4"))["BOS"]
         self.assertEqual(card_rules(card),
-                         "No blowout losses (Stay away above 97%, Back to Watch below 95%) "
+                         "No blowout losses (Stay away above 97%) "
                          "Close games (Close ending within 4 points, Close ending in the last 5 minutes, "
                          "Close along the way within 9 points, Close along the way for over 66%) "
                          "All must fit (AND) "
@@ -2703,7 +2698,7 @@ class PlayerSetupTest(PageServing):
                                "&player_d1_points=30&presets=blow&blow_upper=97",
                                get=espn(responses)))["DAL"]
         self.assertEqual(card_rules(card),
-                         "No blowout losses (Stay away above 97%, Back to Watch below 95%) "
+                         "No blowout losses (Stay away above 97%) "
                          "Any one fits (OR) "
                          "Judge from 6:00 left in the 2nd · Freeze at 5:00 left in the 4th "
                          "Luka Doncic: Points to reach 30 points Any one fits (OR)")
