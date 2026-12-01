@@ -42,6 +42,8 @@ STYLE = """
   * { box-sizing:border-box; }
   body { margin:0; background:#000; color:var(--ink); font:16px/1.4 -apple-system,system-ui,sans-serif; }
   .phone { max-width:420px; min-height:100vh; margin:0 auto; background:var(--bg); padding-bottom:24px; }
+  header b { display:flex; align-items:center; gap:8px; }
+  .brand { width:28px; height:28px; border-radius:50%; }
   header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px;
            border-bottom:1px solid var(--line); }
   header b { letter-spacing:.18em; font-size:.8rem; text-transform:uppercase; }
@@ -365,7 +367,8 @@ def notice(text):
 def header(gear_href=None):
     gear = (f'<a class="gear" href="{escape(gear_href)}" aria-label="Setup">⚙︎</a>'
             if gear_href else "")
-    return f"<header><b>{NAME}</b> {gear}</header>"
+    return (f'<header><b><img class="brand" src="/icon-180.png" alt="">'
+            f"{NAME}</b> {gear}</header>")
 
 
 def shell(body, refresh=False, gear_href=None):
