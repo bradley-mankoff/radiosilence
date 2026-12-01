@@ -1781,6 +1781,13 @@ class PageTest(PageServing):
         page = self.page("/?teams=LAL&teams=BOS&teams=IND")
         self.assertEqual(sorted(cards(page)), ["BOS", "IND", "LAL"])
 
+    def test_the_list_header_shows_the_badge_beside_the_app_name_and_the_gear(self):
+        page = self.page("/?teams=LAL&presets=blow")
+        badge = next(attrs for tag, attrs in tags(page)
+                     if tag == "img" and attrs.get("class") == "brand")
+        self.assertEqual(badge["src"], "/icon-180.png")
+        self.assertEqual(badge["alt"], "")
+
     def test_the_list_header_shows_only_the_app_name_and_the_gear(self):
         page = self.page("/?teams=LAL&presets=blow")
         header = re.search(r"<header>(.*?)</header>", page, re.S).group(1)
