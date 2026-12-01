@@ -2,7 +2,7 @@
 
 ## This project
 
-RadioSilence (called Bad Game Warning until the Boss renamed it on 2026-11-14) tells a fan, without spoilers, whether each followed NBA team's game is worth watching from behind. Its words are in `GLOSSARY.md`; read it before naming anything. Its future is charted as five Wayfinder Maps in Beads (`bd list --label wayfinder:map`); `docs/handoff.html` lays out their open questions for the Boss. The repo, folder and launchd job were renamed to RadioSilence on 2026-11-18; Bead ids keep the `bad_game_warning-` prefix because commits and research notes cite them.
+RadioSilence (called Bad Game Warning until the Boss renamed it on 2026-11-14) tells a fan, without spoilers, whether each followed NBA team's game is worth watching from behind. Its words are in `GLOSSARY.md`; read it before naming anything. Its future is charted as five Wayfinder Maps in Beads (`bd list --label wayfinder:map`); `docs/handoff.html` lays out their open questions for the Boss. The repo, folder and launchd job were renamed to RadioSilence on 2026-11-18, and Bead ids and the Beads database took the `radiosilence` name on 2026-12-01.
 
 Rules every change must keep:
 
