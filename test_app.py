@@ -834,6 +834,10 @@ class RowsResponseTest(unittest.TestCase):
                          [{"team": "_", "verdict": None,
                            "detail": "ESPN doesn't list an NBA team called _.", "next_game": None}])
 
+    def test_two_names_for_one_team_make_one_row(self):
+        rows = json.loads(self.rows_body(["SA", "SAS"]))["rows"]
+        self.assertEqual([row["team"] for row in rows], ["SA"])
+
     def test_a_name_espn_does_not_list_costs_only_the_team_list_fetch(self):
         fake = Counting(night())
         respond("/rows?teams=_", NOW, fake)
@@ -1333,44 +1337,48 @@ class TrackedPlayerTest(unittest.TestCase):
 
     def test_a_player_with_five_games_this_season_uses_this_seasons_minutes(self):
         # 8 points in 10 minutes project to 8 over this season's 10 and 24 over last season's 30.
+        game = tracked_game(points=8, minutes=10)
         responses = player_responses(
-            tracked_game(points=8, minutes=10),
-            athlete_overview(games=5, minutes=10.0),
+            game, athlete_overview(games=5, minutes=10.0),
             athlete_seasons((2027, 5, 10.0), (2026, 60, 30.0)))
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 20}))], GAME_DAY, espn(responses))[0]
-        self.assertEqual(row["verdict"], "Stay away")
+        verdict, _ = players.night(game, Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
+                                                   Checks(targets={"points": 20})),
+                                   espn(responses), GAME_DAY)
+        self.assertEqual(verdict, "Stay away")
 
     def test_a_player_under_five_games_this_season_uses_last_seasons_minutes(self):
         # 8 points in 10 minutes project to 9.6 over this season's 12 minutes and 24 over last season's 30.
+        game = tracked_game(points=8, minutes=10)
         responses = player_responses(
-            tracked_game(points=8, minutes=10),
-            athlete_overview(games=4, minutes=12.0),
+            game, athlete_overview(games=4, minutes=12.0),
             athlete_seasons((2027, 4, 12.0), (2026, 60, 30.0)))
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 20}))], GAME_DAY, espn(responses))[0]
-        self.assertEqual(row["verdict"], "Watch")
+        verdict, _ = players.night(game, Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
+                                                   Checks(targets={"points": 20})),
+                                   espn(responses), GAME_DAY)
+        self.assertEqual(verdict, "Watch")
 
     def test_a_player_with_no_games_this_season_uses_last_seasons_minutes(self):
         # ESPN lists no season for him this season. 10 points in 10 minutes project to 30 over last
         # season's 30 minutes, reaching 27; the season before last's 25 would not.
+        game = tracked_game(points=10, minutes=10)
         responses = player_responses(
-            tracked_game(points=10, minutes=10),
-            athlete_overview_without_a_season(),
+            game, athlete_overview_without_a_season(),
             athlete_seasons((2025, 60, 25.0), (2026, 60, 30.0)))
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 27}))], GAME_DAY, espn(responses))[0]
-        self.assertEqual(row["verdict"], "Watch")
+        verdict, _ = players.night(game, Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
+                                                   Checks(targets={"points": 27})),
+                                   espn(responses), GAME_DAY)
+        self.assertEqual(verdict, "Watch")
 
     def test_a_stats_answer_without_an_averages_category_uses_this_seasons_minutes(self):
         # 8 points in 10 minutes project to 9.6 over this season's 12 minutes, short of 20.
+        game = tracked_game(points=8, minutes=10)
         responses = player_responses(
-            tracked_game(points=8, minutes=10),
-            athlete_overview(games=4, minutes=12.0),
+            game, athlete_overview(games=4, minutes=12.0),
             {"categories": [{"name": "totals", "labels": ["GP"], "statistics": []}]})
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 20}))], GAME_DAY, espn(responses))[0]
-        self.assertEqual(row["verdict"], "Stay away")
+        verdict, _ = players.night(game, Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
+                                                   Checks(targets={"points": 20})),
+                                   espn(responses), GAME_DAY)
+        self.assertEqual(verdict, "Stay away")
 
     def test_one_players_unreachable_athlete_answer_leaves_the_other_rows_judged(self):
         # Luka's usual minutes cannot be fetched; Jayson Tatum's 0 points in 20 minutes still judge.
@@ -1383,26 +1391,24 @@ class TrackedPlayerTest(unittest.TestCase):
                                              unreachable_for(responses, PLAYER_OVERVIEW))
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
-            {"team": "DAL", "player": TRACKED_NAME, "id": "d1", "verdict": None,
-             "detail": "Couldn't reach ESPN.", "next_game": None},
-            {"team": "BOS", "player": "Jayson Tatum", "id": "b1", "verdict": "Stay away",
+            {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
+             "next_game": None, "highlights": WAITING},
+            {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
              "highlights": WAITING},
         ])
 
-    def test_each_of_several_tracked_players_gets_a_row_judged_by_the_checks_given_for_him(self):
+    def test_each_teams_row_is_judged_by_the_checks_on_its_own_players(self):
         # Luka's 22 points reach the target; Jayson Tatum has no play in this game, so the target given
-        # for him leaves his row short while Luka's reads Watch.
-        following = [Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                              Checks(targets={"points": 20})),
-                     Followed(TrackedPlayer("b1", "BOS", "Jayson Tatum"),
-                              Checks(targets={"points": 20}))]
+        # for him leaves his team short while Luka's team reads Watch.
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
         responses[f"{ATHLETE_API}/b1/overview"] = athlete_overview(games=12, minutes=36.0)
-        rows = players.judge(following, GAME_DAY, espn(responses))
-        self.assertEqual([(row["player"], row["verdict"]) for row in rows],
-                         [(TRACKED_NAME, "Watch"), ("Jayson Tatum", "Stay away")])
+        status, _, body = respond("/rows?players=d1:DAL:Luka%20Doncic,b1:BOS:Jayson%20Tatum"
+                                  "&player_d1_points=20&player_b1_points=20", NOW, espn(responses))
+        self.assertEqual(status, 200)
+        self.assertEqual([(row["team"], row["verdict"]) for row in json.loads(body)["rows"]],
+                         [("DAL", "Watch"), ("BOS", "Stay away")])
 
     def test_a_player_who_did_not_play_sends_no_verdict_or_note(self):
         responses = player_responses(did_not_play_game(), athlete_overview(games=12, minutes=36.0))
@@ -1410,20 +1416,43 @@ class TrackedPlayerTest(unittest.TestCase):
         status, _, body = respond("/rows?players=d6:DAL:Naji%20Marshall&player_d6_points=10",
                                   NOW, espn(responses))
         row = json.loads(body)["rows"][0]
-        self.assertEqual((status, row["verdict"], row["detail"]), (200, None, None))
+        self.assertEqual((status, row["team"], row["verdict"], row["detail"]),
+                         (200, "DAL", None, None))
 
-    def test_a_player_row_names_the_player(self):
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 20}))], GAME_DAY, espn(night()))[0]
-        self.assertEqual(row["player"], TRACKED_NAME)
+    def test_a_tracked_players_verdict_folds_into_his_teams_row(self):
+        responses = player_responses(tracked_game(points=22, minutes=20),
+                                     athlete_overview(games=12, minutes=36.0))
+        status, _, body = respond("/rows?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                                  NOW, espn(responses))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["rows"], [
+            {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
+             "next_game": None, "highlights": WAITING},
+        ])
 
-    def test_a_tracked_players_row_shows_their_teams_next_game(self):
-        row = players.judge([Followed(TrackedPlayer(TRACKED_ID, "DAL", TRACKED_NAME),
-                                     Checks(targets={"points": 20}))], GAME_DAY, espn(night()))[0]
+    def test_a_watch_row_does_not_say_whether_the_team_or_a_player_earned_it(self):
+        # The same Watch, once from a Dallas win and once from Luka's 22 points, answers the same.
+        def answer(game):
+            responses = player_responses(game, athlete_overview(games=12, minutes=36.0))
+            status, _, body = respond("/rows?teams=DAL&players=d1:DAL:Luka%20Doncic"
+                                      "&player_d1_points=20&presets=wins", NOW, espn(responses))
+            self.assertEqual(status, 200)
+            return body
+        team_won = tracked_game(points=2, minutes=20, state="post")
+        team_won["header"]["competitions"][0]["competitors"][0]["score"] = "110"
+        team_won["header"]["competitions"][0]["competitors"][1]["score"] = "100"
+        player_won = tracked_game(points=22, minutes=20, state="post")
+        self.assertEqual(answer(team_won), answer(player_won))
+
+    def test_a_tracked_players_team_shows_its_next_game(self):
+        status, _, body = respond("/rows?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                                  NOW, espn(night()))
+        row = json.loads(body)["rows"][0]
+        self.assertEqual(row["team"], "DAL")
         self.assertEqual(row["next_game"], {"day": "Today", "time": "7:30 PM",
                                              "opponent": "Houston Rockets", "home": True})
 
-    def test_a_player_row_sends_no_score_clock_quarter_percentage_or_tip_off(self):
+    def test_a_row_with_a_tracked_player_sends_no_score_clock_quarter_percentage_or_tip_off(self):
         game = tracked_game(points=22, minutes=20)
         game["header"]["competitions"][0]["competitors"][0]["score"] = "112"
         game["header"]["competitions"][0]["competitors"][1]["score"] = "105"
@@ -1432,19 +1461,19 @@ class TrackedPlayerTest(unittest.TestCase):
         status, _, body = respond("/rows?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
                                   NOW, espn(responses))
         self.assertEqual(status, 200)
-        self.assertIn("Luka Doncic", body.decode())
+        self.assertIn("DAL", body.decode())
         for spoiler in ["112", "105", "0.9876", "2:00", "1st", "2nd", "22", "%", "overtime"]:
             self.assertNotIn(spoiler, body.decode(), spoiler)
 
-    def test_two_players_with_different_targets_judge_differently(self):
+    def test_two_players_with_different_targets_judge_their_own_teams_differently(self):
         # Each has 12 points in 20 minutes, which projects to 21.6 over his usual 36: Luka reaches the 20
         # he asks for, while Tatum's own 30 is beyond him.
         responses = two_players_responses(two_players_game(points=12, minutes=20))
         status, _, body = respond("/rows?players=d1:DAL:Luka%20Doncic,b1:BOS:Jayson%20Tatum"
                                   "&player_d1_points=20&player_b1_points=30", NOW, espn(responses))
         self.assertEqual(status, 200)
-        self.assertEqual([(row["player"], row["verdict"]) for row in json.loads(body)["rows"]],
-                         [(TRACKED_NAME, "Watch"), ("Jayson Tatum", "Stay away")])
+        self.assertEqual([(row["team"], row["verdict"]) for row in json.loads(body)["rows"]],
+                         [("DAL", "Watch"), ("BOS", "Stay away")])
 
     def test_each_tracked_players_checks_combine_with_his_own_and_or(self):
         # Each has the same 12 points in 20 minutes; each asks for 20 points and 10 rebounds. Luka's OR
@@ -1456,8 +1485,8 @@ class TrackedPlayerTest(unittest.TestCase):
                                   "&player_b1_points=20&player_b1_rebounds=10&player_b1_join=AND",
                                   NOW, espn(responses))
         self.assertEqual(status, 200)
-        self.assertEqual([(row["player"], row["verdict"]) for row in json.loads(body)["rows"]],
-                         [(TRACKED_NAME, "Watch"), ("Jayson Tatum", "Stay away")])
+        self.assertEqual([(row["team"], row["verdict"]) for row in json.loads(body)["rows"]],
+                         [("DAL", "Watch"), ("BOS", "Stay away")])
 
     def test_a_tracked_players_double_double_tick_is_his_own(self):
         # Each has the same 12 points in 20 minutes. Luka asks only for a double-double, which 12 points
@@ -1467,8 +1496,8 @@ class TrackedPlayerTest(unittest.TestCase):
                                   "&player_d1_double_double=1&player_b1_points=20", NOW,
                                   espn(responses))
         self.assertEqual(status, 200)
-        self.assertEqual([(row["player"], row["verdict"]) for row in json.loads(body)["rows"]],
-                         [(TRACKED_NAME, "Stay away"), ("Jayson Tatum", "Watch")])
+        self.assertEqual([(row["team"], row["verdict"]) for row in json.loads(body)["rows"]],
+                         [("DAL", "Stay away"), ("BOS", "Watch")])
 
 
 class PresetsResponseTest(unittest.TestCase):
@@ -1610,7 +1639,7 @@ def cards(page):
 
 
 def player_cards(page):
-    """The player cards on a list page, by player name, each as its own markup."""
+    """The player cards on a list page, by player name: a list has none, so a test can assert it."""
     return {attrs["data-player"]: markup for attrs, markup in page_cards(page)
             if "data-player" in attrs}
 
@@ -2307,7 +2336,7 @@ class PresetSetupTest(PageServing):
     def test_the_overtime_warning_warns_that_a_watchs_timing_can_hint_at_overtime(self):
         setup = self.page("/?setup=1&presets=wins")
         warning = words(re.search(r'<p class="notice" id="overtime"[^>]*>(.*?)</p>', setup, re.S).group(1))
-        self.assertEqual(warning, "Every Preset you picked judges only the final, so if you remember when "
+        self.assertEqual(warning, "Every setting you picked judges only the final, so if you remember when "
                                   "the game tipped off, the time a Watch appears, or doesn't, can hint at "
                                   "overtime.")
 
@@ -2392,19 +2421,21 @@ class PlayerSetupTest(PageServing):
         setup = self.page("/?setup=1&players=d1:DAL:Luka%20Doncic&players=b1:BOS:Jayson%20Tatum")
         self.assertEqual(checked(setup, "players"), ["b1:BOS:Jayson Tatum", "d1:DAL:Luka Doncic"])
 
-    def test_choosing_several_players_adds_a_card_for_each(self):
+    def test_choosing_players_shows_one_card_per_team(self):
         page = self.page("/?players=d1:DAL:Luka%20Doncic,b1:BOS:Jayson%20Tatum"
                          "&player_d1_points=20&player_b1_points=20",
                          get=espn(two_players_responses(two_players_game())))
-        self.assertEqual(sorted(player_cards(page)), ["Jayson Tatum", TRACKED_NAME])
+        self.assertEqual(sorted(cards(page)), ["BOS", "DAL"])
+        self.assertEqual(player_cards(page), {})
 
-    def test_a_players_card_sits_in_the_same_list_as_the_teams(self):
+    def test_a_tracked_players_verdict_sits_in_his_teams_card(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
         page = self.page("/?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20&presets=blow",
                          get=espn(responses))
-        self.assertIn("BOS", cards(page))
-        self.assertIn(TRACKED_NAME, player_cards(page))
+        self.assertEqual(sorted(cards(page)), ["BOS", "DAL"])
+        self.assertEqual(player_cards(page), {})
+        self.assertIn("Luka Doncic:", words(cards(page)["DAL"]))
 
     def test_setup_offers_a_tracked_players_own_target_slider_for_each_counting_stat(self):
         rows = slider_rows(self.page("/?setup=1&players=d1:DAL:Luka%20Doncic"))
@@ -2530,64 +2561,140 @@ class PlayerSetupTest(PageServing):
         setup = self.page("/?setup=1&players=d1:DAL:Luka%20Doncic&players=b1:BOS:Jayson%20Tatum"
                           "&player_d1_points=20&player_b1_points=30", get=get)
         page = self.page("/?" + form_query(setup_form(setup)), get=get)
-        cards_by_name = player_cards(page)
-        self.assertIn('aria-label="Watch"', cards_by_name[TRACKED_NAME])
-        self.assertIn('aria-label="Stay away"', cards_by_name["Jayson Tatum"])
+        cards_by_team = cards(page)
+        self.assertIn('aria-label="Watch"', cards_by_team["DAL"])
+        self.assertIn('aria-label="Stay away"', cards_by_team["BOS"])
 
-    def test_a_player_card_lists_his_own_checks(self):
+    def test_a_teams_card_lists_a_tracked_players_checks(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
         page = self.page("/?players=d1:DAL:Luka%20Doncic"
                          "&player_d1_points=30&player_d1_rebounds=10"
                          "&player_d1_double_double=1&player_d1_join=AND", get=espn(responses))
-        self.assertEqual(card_rules(player_cards(page)[TRACKED_NAME]),
-                         "Points to reach 30 points Rebounds to reach 10 rebounds Double-double "
-                         "All must fit (AND)")
+        self.assertEqual(card_rules(cards(page)["DAL"]),
+                         "Luka Doncic: Points to reach 30 points Rebounds to reach 10 rebounds "
+                         "Double-double All must fit (AND)")
 
-    def test_each_players_card_lists_his_own_checks(self):
+    def test_each_teams_card_lists_its_own_players_checks(self):
         page = self.page("/?players=d1:DAL:Luka%20Doncic,b1:BOS:Jayson%20Tatum"
                          "&player_d1_points=30&player_d1_join=AND&player_b1_rebounds=10",
                          get=espn(two_players_responses(two_players_game())))
-        self.assertEqual(card_rules(player_cards(page)[TRACKED_NAME]),
-                         "Points to reach 30 points All must fit (AND)")
-        self.assertEqual(card_rules(player_cards(page)["Jayson Tatum"]),
-                         "Rebounds to reach 10 rebounds Any one fits (OR)")
+        self.assertEqual(card_rules(cards(page)["DAL"]),
+                         "Luka Doncic: Points to reach 30 points All must fit (AND)")
+        self.assertEqual(card_rules(cards(page)["BOS"]),
+                         "Jayson Tatum: Rebounds to reach 10 rebounds Any one fits (OR)")
 
-    def test_a_player_card_has_a_green_dot_for_watch_with_no_verdict_word(self):
+    def test_a_teams_card_has_a_green_dot_for_watch_with_no_verdict_word(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
-        card = player_cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
-                                      get=espn(responses)))[TRACKED_NAME]
+        card = cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                               get=espn(responses)))["DAL"]
         dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
         self.assertEqual((dot["class"], dot["aria-label"]), ("dot watch", "Watch"))
         self.assertNotIn("Watch", summary_text(card))
 
-    def test_a_player_card_has_the_same_highlights_button_as_a_team(self):
+    def test_a_tracked_players_team_card_has_the_same_highlights_button_as_a_team(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
-        # The player's game tipped at 5:00 AM Dallas time, so its highlights wait is over at 7:00 PM.
+        # The game tipped at 5:00 AM Dallas time, so its highlights wait is over at 7:00 PM.
         responses[SCOREBOARD] = {"events": [event("player-game", "2026-10-23T10:00Z", "in",
                                                     (DAL, "0"), (BOS, "0"))]}
         reel_page = playlist_page(("reel", "MAVERICKS at CELTICS | FULL GAME HIGHLIGHTS | October 23, 2026",
                                    "15:02"))
-        card = player_cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
-                                      get=espn(responses),
-                                      reels=highlight_finder(reel_page, {"reel": "NBA"})))[TRACKED_NAME]
+        card = cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                               get=espn(responses),
+                               reels=highlight_finder(reel_page, {"reel": "NBA"})))["DAL"]
         link = next(attrs["href"] for tag, attrs in tags(card) if attrs.get("class") == "highlights")
         self.assertEqual(link, "https://www.youtube.com/watch?v=reel&t=782s")
         self.assertIn("End Highlights", words(card))
 
-    def test_a_player_card_opens_the_players_teams_catch_up_screen(self):
+    def test_a_tracked_players_team_card_opens_the_catch_up_screen(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
                                      athlete_overview(games=12, minutes=36.0))
-        card = player_cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
-                                      get=espn(responses)))[TRACKED_NAME]
+        card = cards(self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                               get=espn(responses)))["DAL"]
         watch = next(attrs for tag, attrs in tags(card) if attrs.get("class") == "watching")
         query = parse_qs(urlsplit(watch["href"]).query)
         self.assertIn("I'm watching", words(card))
         self.assertEqual((query["catchup"], query["players"], query["player_d1_points"]),
                          (["DAL"], ["d1:DAL:Luka Doncic"], ["20"]))
         self.assertNotIn("teams", query)
+
+    def test_a_team_reads_watch_when_a_tracked_player_earns_it(self):
+        # Dallas loses this final, so Wins for my team says Stay away; Luka's 22 points reached 20.
+        responses = player_responses(tracked_game(points=22, minutes=20, state="post"),
+                                     athlete_overview(games=12, minutes=36.0))
+        card = cards(self.page("/?teams=DAL&players=d1:DAL:Luka%20Doncic&player_d1_points=20"
+                               "&presets=wins", get=espn(responses)))["DAL"]
+        dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
+        self.assertEqual((dot["class"], dot["aria-label"]), ("dot watch", "Watch"))
+
+    def test_a_team_reads_watch_when_the_team_earns_it(self):
+        # Dallas wins this final, so Wins for my team says Watch; Luka's 2 points leave his 20 short.
+        game = tracked_game(points=2, minutes=20, state="post")
+        game["header"]["competitions"][0]["competitors"][0]["score"] = "110"
+        game["header"]["competitions"][0]["competitors"][1]["score"] = "100"
+        responses = player_responses(game, athlete_overview(games=12, minutes=36.0))
+        card = cards(self.page("/?teams=DAL&players=d1:DAL:Luka%20Doncic&player_d1_points=20"
+                               "&presets=wins", get=espn(responses)))["DAL"]
+        dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
+        self.assertEqual((dot["class"], dot["aria-label"]), ("dot watch", "Watch"))
+
+    def test_a_combined_row_never_says_which_side_earned_the_watch(self):
+        def shown(game):
+            responses = player_responses(game, athlete_overview(games=12, minutes=36.0))
+            card = cards(self.page("/?teams=DAL&players=d1:DAL:Luka%20Doncic&player_d1_points=20"
+                                   "&presets=wins", get=espn(responses)))["DAL"]
+            dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
+            return summary_text(card), dot["class"], dot["aria-label"], card_rules(card)
+        team_won = tracked_game(points=2, minutes=20, state="post")
+        team_won["header"]["competitions"][0]["competitors"][0]["score"] = "110"
+        team_won["header"]["competitions"][0]["competitors"][1]["score"] = "100"
+        player_won = tracked_game(points=22, minutes=20, state="post")
+        self.assertEqual(shown(team_won), shown(player_won))
+        self.assertEqual(shown(team_won)[0], "DAL")
+
+    def test_one_row_for_a_team_and_its_tracked_player(self):
+        responses = player_responses(tracked_game(points=22, minutes=20),
+                                     athlete_overview(games=12, minutes=36.0))
+        page = self.page("/?teams=DAL&players=d1:DAL:Luka%20Doncic&player_d1_points=20",
+                         get=espn(responses))
+        self.assertEqual(sorted(cards(page)), ["DAL"])
+
+    def test_two_tracked_players_on_one_team_get_one_row(self):
+        responses = player_responses(tracked_game(points=22, minutes=20),
+                                     athlete_overview(games=12, minutes=36.0))
+        responses[f"{ATHLETE_API}/d2/overview"] = athlete_overview(games=12, minutes=36.0)
+        page = self.page("/?players=d1:DAL:Luka%20Doncic,d2:DAL:Kyrie%20Irving"
+                         "&player_d1_points=20&player_d2_points=10", get=espn(responses))
+        self.assertEqual(sorted(cards(page)), ["DAL"])
+        self.assertIn("Luka Doncic:", words(cards(page)["DAL"]))
+        self.assertIn("Kyrie Irving:", words(cards(page)["DAL"]))
+
+    def test_a_teams_card_lists_the_presets_and_its_players_checks_in_one_panel(self):
+        responses = player_responses(tracked_game(points=22, minutes=20),
+                                     athlete_overview(games=12, minutes=36.0))
+        card = cards(self.page("/?teams=DAL&players=d1:DAL:Luka%20Doncic"
+                               "&player_d1_points=30&presets=blow&blow_upper=97",
+                               get=espn(responses)))["DAL"]
+        self.assertEqual(card_rules(card),
+                         "No blowout losses (Stay away above 97%, Back to Watch below 95%) "
+                         "Any one fits (OR) "
+                         "Judge from 6:00 left in the 2nd · Freeze at 5:00 left in the 4th "
+                         "Luka Doncic: Points to reach 30 points Any one fits (OR)")
+
+    def test_no_card_is_a_player_card(self):
+        responses = player_responses(tracked_game(points=22, minutes=20),
+                                     athlete_overview(games=12, minutes=36.0))
+        page = self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20", get=espn(responses))
+        self.assertNotIn("data-player=", page)
+
+    def test_a_players_only_fan_still_gets_team_cards_when_espn_cannot_be_reached(self):
+        def offline(url):
+            raise urllib.error.URLError("offline")
+        page = self.page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20", get=offline)
+        self.assertEqual(sorted(cards(page)), ["DAL"])
+        self.assertIn("Couldn't reach ESPN (URLError).", words(page))
 
     def test_tracking_only_a_player_does_not_follow_the_players_team(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
@@ -2629,11 +2736,11 @@ class PlayerSetupTest(PageServing):
     def test_a_player_who_did_not_play_shows_no_verdict_or_note_on_the_list(self):
         responses = player_responses(did_not_play_game(), athlete_overview(games=12, minutes=36.0))
         responses[f"{ATHLETE_API}/d6/overview"] = athlete_overview(games=12, minutes=36.0)
-        card = player_cards(self.page("/?players=d6:DAL:Naji%20Marshall&player_d6_points=10",
-                                      get=espn(responses)))["Naji Marshall"]
+        card = cards(self.page("/?players=d6:DAL:Naji%20Marshall&player_d6_points=10",
+                               get=espn(responses)))["DAL"]
         dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
         self.assertEqual(dot["class"], "dot none")
-        self.assertEqual(summary_text(card), "Naji Marshall")
+        self.assertEqual(summary_text(card), "DAL")
 
 
 @unittest.skipUnless(os.path.exists(f"{SEASON_CACHE}/schedule.json"),
@@ -2769,7 +2876,7 @@ class CachingTest(unittest.TestCase):
         fake = Counting(responses)
         now = [0]
         cache = Cached(fake, clock=lambda: now[0])
-        asked = "/rows?players=d1:DAL:Luka%20Doncic&player_points=20"
+        asked = "/rows?players=d1:DAL:Luka%20Doncic&player_d1_points=20"
         respond(asked, NOW, cache)
         now[0] = 12 * 60 * 60
         respond(asked, NOW, cache)

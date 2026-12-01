@@ -2,10 +2,11 @@
 from behind.
 
 The phone names its teams, its tracked players and its Presets with each request, and the server keeps no
-per-fan state. judging.py works out each team's row from ESPN's public JSON and the fan's settings;
+per-fan state. judging.py works out a team's answer from ESPN's public JSON and the fan's Presets;
 players.py judges each tracked player's night from the same saved game and the player's usual minutes, and
-serves this season's rosters at /players for setup's search; catchup.py rebuilds the score, box score and
-plays as of the moment the fan names; highlights.py finds each started game's highlight reel without
+this file folds every player's answer into his team's row; players.py also serves this season's rosters at
+/players for setup's search; catchup.py rebuilds the score, box score and plays as of the moment the fan
+names; highlights.py finds each started game's highlight reel without
 giving away its title, thumbnail or length; page.py turns the rows into the list and the catch-up answer
 into the catch-up screen; and this file serves them all, sharing ESPN answers for a short while. Only the
 catch-up answer and screen carry a score, clock or quarter, and only for the plays at or before the moment
@@ -29,8 +30,9 @@ import page
 import players
 import presets
 from catchup import TIP_OFF, catch_up, moment_seconds
-from judging import (ESPN, TEAM_LIST, espn_abbreviation, espn_abbreviations, judge, row,
-                     start_time, started_game)
+from judging import (ESPN, TEAM_LIST, combined_verdict, espn_abbreviation, espn_abbreviations,
+                     next_game, row, schedule_for, start_time, started_game, team_key, unknown_row,
+                     verdict)
 
 CACHE_SECONDS = 30  # one ESPN fetch per URL per cycle; the page refreshes every 60 seconds
 TEAM_LIST_SECONDS = 24 * 60 * 60  # ESPN's team list changes only between seasons
@@ -205,23 +207,98 @@ def highlight_buttons(now, reels=None):
     return lambda event: reels.button(highlights.game_of(event), now)
 
 
-def judged_rows(picks, now, get, reels=None):
-    """One row per named team and tracked player on `now`'s Game day, each judged with the fan's settings.
+# One row's team and the tracked players on it: the name the request gave the team, ESPN's abbreviation for
+# judging it, and the players whose checks fold into its Verdict.
+Group = namedtuple("Group", "name abbreviation following")
 
-    The teams come first, then the players, and a request that names no team spares the team list a request
-    of its own.
+
+def row_groups(picks, known):
+    """The one row each followed team gets: a team the fan picked, in the order picked, then the team of
+    every tracked player whose team no row names yet, with each row's tracked players.
+
+    Two names for one team — a pick of GSW and a player whose team is GS — make one row. `known` is
+    ESPN's team list, empty when the caller cannot reach it and only needs the rows' names.
+    """
+    groups = []
+    by_name = {}
+    for name in picks.teams:
+        key = team_key(name)
+        if key in by_name:
+            continue
+        group = Group(name, espn_abbreviation(name, known), [])
+        groups.append(group)
+        by_name[key] = group
+    for followed in picks.following:
+        key = team_key(followed.player.team)
+        group = by_name.get(key)
+        if group is None:
+            group = Group(followed.player.team, espn_abbreviation(followed.player.team, known), [])
+            groups.append(group)
+            by_name[key] = group
+        group.following.append(followed)
+    return groups
+
+
+def player_answers(summary, following, today, get):
+    """Each tracked player's (verdict, detail) for `summary`, a player's own ESPN answer failing kept as
+    a note so the other players and the team still judge."""
+    answers = []
+    for followed in following:
+        try:
+            answers.append(players.night(summary, followed, get, today))
+        except players.BAD_ANSWER:
+            answers.append((None, players.COULDNT_REACH))
+    return answers
+
+
+def team_row(group, today, today_games, get, fan, highlights):
+    """One row for `group`'s team on the Game day `today`: the team's Presets and every tracked player on
+    it folded into one Verdict, or its Next-game preview when no game has started.
+
+    The row never says which of them earned the Verdict. A player whose own ESPN answer fails contributes a
+    note rather than a Verdict, so the team's and the other players' answers still decide.
+    """
+    abbreviation = group.abbreviation
+    game = started_game(today_games, abbreviation)
+    if game is None:
+        preview = next_game(schedule_for(abbreviation, get), today, abbreviation)
+        if preview is None:
+            return row(group.name, detail="No more games scheduled.")
+        return row(group.name, preview=preview)
+    summary = get(f"{ESPN}/summary?event={game['id']}")
+    answers = player_answers(summary, group.following, today, get)
+    if fan.presets or not group.following:
+        answers.append(verdict(summary, abbreviation, fan))
+    game_verdict, detail = combined_verdict([answer for answer, _ in answers])
+    if game_verdict is None:
+        detail = next((note for _, note in answers if note), None)
+    line = row(group.name, game_verdict=game_verdict, detail=detail)
+    line["highlights"] = highlights(game)
+    return line
+
+
+def judged_rows(picks, now, get, reels=None):
+    """One row per followed team on `now`'s Game day, each judged by the fan's Presets and every tracked
+    player on it.
+
+    The teams come first, in the order the fan picked them, then the team of every tracked player whose
+    team no row names yet. A request that names no team ESPN lists spares the scoreboard a request of its
+    own.
     """
     buttons = highlight_buttons(now, reels)
-    rows = []
-    if picks.teams:
-        rows += judge(picks.teams, now.date(), get, picks.fan, buttons)
-    rows += players.judge(picks.following, now.date(), get, buttons)
-    return rows
+    today = now.date()
+    groups = row_groups(picks, espn_abbreviations(get))
+    if not any(group.abbreviation for group in groups):
+        return [unknown_row(group.name) for group in groups]
+    scoreboard = get(f"{ESPN}/scoreboard?dates={today:%Y%m%d}")
+    today_games = [event for event in scoreboard["events"] if start_time(event).date() == today]
+    return [team_row(group, today, today_games, get, picks.fan, buttons)
+            if group.abbreviation else unknown_row(group.name) for group in groups]
 
 
 def root_page(query, now, get, reels=None):
-    """The page at `/` for `query`: setup, the list of cards for the teams and players it names, or the
-    catch-up screen of the team it names."""
+    """The page at `/` for `query`: setup, the list of cards for the teams it names with each tracked
+    player folded into his team's card, or the catch-up screen of the team it names."""
     params = parse_qs(query)
     picks = picks_from_query(params)
     catchup_team = params.get("catchup", [""])[0].strip().upper()
@@ -236,7 +313,8 @@ def root_page(query, now, get, reels=None):
         outage = espn_outage(error)
         if showing_setup:
             return page.setup_screen([], picks, notice_text=outage)
-        return page.list_screen([row(name) for name in picks.teams], picks, notice_text=outage)
+        return page.list_screen([row(group.name) for group in row_groups(picks, set())], picks,
+                                notice_text=outage)
 
 
 def catchup_answer(params, now, get):

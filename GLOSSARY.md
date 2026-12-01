@@ -21,6 +21,12 @@ The local calendar day on which a game tips off; its Verdict stays up until midn
 The one answer the page gives about a game: Watch, Stay away or Too early to call.
 _Avoid_: score, rating, recommendation
 
+**Team row**:
+The one card the list shows for a team's game. It carries a single Verdict for the team's Presets and
+every tracked player on that team together, reads Watch when the team or any tracked player on it earns
+it, and never says which of them did.
+_Avoid_: player card, team-or-player verdict
+
 **Watch**:
 The Verdict for a game that is still worth watching.
 
@@ -63,7 +69,7 @@ A game that was within 5 points at some moment in the last 5:00 of the 4th quart
 A game that was within 9 points for more than 66% of its time. Close games falls back to it when there is no Close ending.
 
 **Tracked player**:
-A player a fan follows instead of, or as well as, a team, judged on the end-of-game numbers the fan sets, and projected during the game by the share of the player's usual minutes already played.
+A player a fan follows instead of, or as well as, a team, judged on the end-of-game numbers the fan sets, and projected during the game by the share of the player's usual minutes already played. His checks fold into his team's row, so the list still shows one row per team.
 
 **Catch-up view**:
 The box score or play-by-play as of the quarter and clock the fan sets, opened by the I'm watching button and rebuilt from the saved play-by-play, never showing anything later.

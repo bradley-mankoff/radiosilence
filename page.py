@@ -1,5 +1,5 @@
 """The RadioSilence page: setup with the fan's teams, tracked players and their own checks, and the Presets,
-one card per followed team or player, and the catch-up screen a card opens.
+one card per followed team, and the catch-up screen a card opens.
 
 app.py builds this page from the same rows /rows answers with, so a list can only show what the Verdict
 needs; the catch-up screen is the one screen that shows a game's score and plays, and only those at or
@@ -16,6 +16,7 @@ from html import escape
 from urllib.parse import urlencode
 
 import catchup
+import judging
 import players
 import presets
 
@@ -28,7 +29,7 @@ NEW_PLAYER = "__PLAYER__"
 DOT_CLASSES = {"Watch": "watch", "Stay away": "stay", "Too early to call": "early"}
 JOIN_WORDS = {"OR": "Any one fits (OR)", "AND": "All must fit (AND)"}
 QUARTERS = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
-OVERTIME_WARNING = ("Every Preset you picked judges only the final, so if you remember when the game "
+OVERTIME_WARNING = ("Every setting you picked judges only the final, so if you remember when the game "
                     "tipped off, the time a Watch appears, or doesn't, can hint at overtime.")
 # What one request's page carries: the fan's own team picks, the fan's Presets and slider values, and each
 # tracked player with his own checks. Every screen and every link needs all three, so they travel as one
@@ -580,28 +581,36 @@ def rules_markup(lines):
     return "\n".join(f"<p>{escape(line)}</p>" for line in lines)
 
 
-def rules_panel(fan):
-    """The rules the fan's settings apply to every team card: the picked Presets with their values, the
-    AND or OR, and the shared timing. It never says how any Preset judged the game, so it cannot spoil it."""
-    if not fan.presets:
-        return "Pick a Preset in setup to judge this game."
-    timing = " · ".join(slider_in_words(slider, fan) for slider in presets.TIMING)
-    return rules_markup([preset_rules(preset, fan) for preset in fan.presets]
-                        + [JOIN_WORDS[fan.join], timing])
-
-
-def player_rules(checks):
-    """The checks the fan's settings apply to every player card: each number to reach, the double checks
-    and the AND or OR. It never says which check fitted, so it cannot spoil the night."""
-    if not checks:
-        return rules_markup([players.NO_CHECKS])
+def player_checks(followed):
+    """One tracked player's checks in the words a rules panel lists: each number to reach, the double
+    checks and his own AND or OR. It never says which check fitted, so it cannot spoil the night."""
+    checks = followed.checks
     lines = [slider_in_words(check.slider, checks)
              for check in players.CHECKS if check.stat in checks.targets]
     if checks.double_double:
         lines.append(players.DOUBLE_DOUBLE_NAME)
     if checks.triple_double:
         lines.append(players.TRIPLE_DOUBLE_NAME)
-    return rules_markup(lines + [JOIN_WORDS[checks.join]])
+    if not lines:
+        return [players.NO_CHECKS]
+    return lines + [JOIN_WORDS[checks.join]]
+
+
+def rules_panel(fan, following):
+    """The rules the fan's settings put on one team's row: the picked Presets with their values, the
+    Presets' AND or OR and the shared timing, then each tracked player on the team with his own checks.
+    One panel covers them all and never says which rule fitted, so it cannot spoil the game."""
+    lines = []
+    if fan.presets:
+        lines += [preset_rules(preset, fan) for preset in fan.presets]
+        lines.append(JOIN_WORDS[fan.join])
+        lines.append(" · ".join(slider_in_words(slider, fan) for slider in presets.TIMING))
+    for followed in following:
+        lines.append(f"{followed.player.name}:")
+        lines += player_checks(followed)
+    if not lines:
+        return rules_markup(["Pick a Preset in setup to judge this game."])
+    return rules_markup(lines)
 
 
 def highlights_button(button):
@@ -618,17 +627,15 @@ def highlights_button(button):
 
 
 def card(row, picks):
-    """One followed team's or player's card: a dot carrying the Verdict, its name, the rules applied, the
-    button that opens its catch-up screen whatever the Verdict, and its highlights button.
+    """One followed team's card: a dot carrying the Verdict, its name, the rules applied to it, the button
+    that opens its catch-up screen whatever the Verdict, and its highlights button.
 
-    `picks` carries the fan's team picks, so Back from the catch-up screen returns to them all. A player's
-    card names the player and lists that player's own checks rather than the Presets.
+    `picks` carries the fan's team picks, so Back from the catch-up screen returns to them all, and the
+    tracked players on this row, whose checks the combined rules panel lists beside the Presets.
     """
     team = escape(row["team"])
-    player = row.get("player")
-    followed = next((followed for followed in picks.following if followed.player.id == row.get("id")),
-                    None)
-    name = escape(player) if player else team
+    following = [followed for followed in picks.following
+                 if judging.team_key(followed.player.team) == judging.team_key(row["team"])]
     watch = (f'<a class="watching" href="'
              f'{escape(page_href(picks, catchup_team=row["team"]))}">'
              f'I\'m watching</a>')
@@ -636,17 +643,15 @@ def card(row, picks):
     if verdict:
         dot = (f'<span class="dot {DOT_CLASSES[verdict]}" role="img" '
                f'aria-label="{escape(verdict)}"></span>')
-        line = f"<small>{team}</small>" if player else ""
+        line = ""
     else:
         # No Verdict yet: a hollow dot, and the Next-game preview or the row's own words under the name.
         dot = '<span class="dot none" aria-hidden="true"></span>'
         under = preview_words(preview) if preview else (row["detail"] or "")
         line = f"<small>{escape(under)}</small>" if under else ""
-    rules = player_rules(followed.checks) if followed else rules_panel(picks.fan)
-    played = f' data-player="{escape(player)}"' if player else ""
-    return f"""<article class="card" data-team="{team}"{played}>
-<details><summary>{dot}<span class="t">{name}{line}</span></summary>
-<div class="rules">{rules}</div></details>
+    return f"""<article class="card" data-team="{team}">
+<details><summary>{dot}<span class="t">{team}{line}</span></summary>
+<div class="rules">{rules_panel(picks.fan, following)}</div></details>
 <div class="actions">{watch}
 {highlights_button(row.get("highlights"))}</div>
 </article>"""
@@ -876,7 +881,7 @@ def catchup_screen(team, picks, game_id, answer, moment, tab):
 
 
 def list_screen(rows, picks, notice_text=None):
-    """The main screen: one card per followed team and player, refreshing itself every minute."""
+    """The main screen: one card per followed team, refreshing itself every minute."""
     body = f"""<main id="main">
 {notice(notice_text)}
 {"".join(card(row, picks) for row in rows)}

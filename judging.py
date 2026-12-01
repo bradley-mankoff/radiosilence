@@ -3,7 +3,8 @@
 judge() takes `get`, a function that returns ESPN's JSON for a URL and raises when ESPN cannot be
 reached, and the fan's Presets, AND or OR and slider values. The server passes a cached fetch and the
 tests pass saved responses, so this file never touches the network or the clock. Each Preset's rule
-returns fits, doesn't fit or not yet; combine() folds those answers into the row's Verdict.
+returns fits, doesn't fit or not yet; combine() folds those answers into the row's Verdict, and
+combined_verdict() folds that answer together with every tracked player's on the same row.
 """
 
 from datetime import datetime
@@ -19,6 +20,8 @@ FITS, DOESNT_FIT, NOT_YET = "fits", "doesn't fit", "not yet"
 VERDICTS = {FITS: ("Watch", "Still a game."),
             DOESNT_FIT: ("Stay away", "This one looks out of reach."),
             NOT_YET: ("Too early to call", "Check back later.")}
+# Each Verdict's own one-line detail, so a row several answers bear on keeps the Verdict's words.
+DETAILS = {words: detail for words, detail in VERDICTS.values()}
 
 # The short names fans use for some teams differ from the abbreviation ESPN lists them under.
 TEAM_ALIASES = {"NYK": "NY", "GSW": "GS", "SAS": "SA", "NOP": "NO", "UTA": "UTAH", "WAS": "WSH"}
@@ -178,6 +181,21 @@ def combine(results, join):
     return DOESNT_FIT if results and all(result == DOESNT_FIT for result in results) else NOT_YET
 
 
+def combined_verdict(answers):
+    """The Verdict for a game several answers bear on, and its own one-line detail.
+
+    Watch when any answer says Watch, Too early to call when any answer is still waiting, and Stay away
+    only when every answer says so: the same any-one-fits reading the Presets use with OR. No answers
+    leave the row without a Verdict and without words. The detail is the Verdict's own, so a row that
+    folds a team's Presets and its tracked players' checks together never says which one earned it.
+    """
+    answers = [answer for answer in answers if answer]
+    for words in ("Watch", "Too early to call", "Stay away"):
+        if words in answers:
+            return words, DETAILS[words]
+    return None, None
+
+
 def verdict(summary, abbreviation, fan):
     """Return (verdict, detail) for the team ESPN calls `abbreviation`, from a summary and the fan's Presets."""
     if not fan.presets:
@@ -218,9 +236,15 @@ def espn_abbreviations(get):
             for league in sport["leagues"] for team in league["teams"]}
 
 
+def team_key(name):
+    """The one spelling two names for the same team share: ESPN's abbreviation where a common short
+    name has one, so a team picked as GSW and a player's team GS name one row."""
+    return TEAM_ALIASES.get(name, name)
+
+
 def espn_abbreviation(name, known):
     """ESPN's abbreviation for the team the fan named `name`, or None when ESPN lists no such team."""
-    abbreviation = TEAM_ALIASES.get(name, name)
+    abbreviation = team_key(name)
     return abbreviation if abbreviation in known else None
 
 
