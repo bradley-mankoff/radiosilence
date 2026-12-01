@@ -236,6 +236,15 @@ def espn_abbreviations(get):
             for league in sport["leagues"] for team in league["teams"]}
 
 
+def espn_logos(get):
+    """ESPN's logo URL for each NBA team by abbreviation, from the same listing espn_abbreviations
+    reads. A team with no logo listed gets None, so the page simply shows no badge."""
+    listing = get(TEAM_LIST)
+    return {team["team"]["abbreviation"]: ((team["team"].get("logos") or [{}])[0] or {}).get("href")
+            for sport in listing["sports"]
+            for league in sport["leagues"] for team in league["teams"]}
+
+
 def team_key(name):
     """The one spelling two names for the same team share: ESPN's abbreviation where a common short
     name has one, so a team picked as GSW and a player's team GS name one row."""

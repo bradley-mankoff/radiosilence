@@ -31,8 +31,8 @@ import players
 import presets
 from catchup import TIP_OFF, catch_up, moment_seconds
 from judging import (ESPN, TEAM_LIST, combined_verdict, espn_abbreviation, espn_abbreviations,
-                     next_game, row, schedule_for, start_time, started_game, team_key, unknown_row,
-                     verdict)
+                     espn_logos, next_game, row, schedule_for, start_time, started_game, team_key,
+                     unknown_row, verdict)
 
 CACHE_SECONDS = 30  # one ESPN fetch per URL per cycle; the page refreshes every 60 seconds
 TEAM_LIST_SECONDS = 24 * 60 * 60  # ESPN's team list changes only between seasons
@@ -251,20 +251,22 @@ def player_answers(summary, following, today, get):
     return answers
 
 
-def team_row(group, today, today_games, get, fan, highlights):
+def team_row(group, today, today_games, get, fan, highlights, logos):
     """One row for `group`'s team on the Game day `today`: the team's Presets and every tracked player on
     it folded into one Verdict, or its Next-game preview when no game has started.
 
     The row never says which of them earned the Verdict. A player whose own ESPN answer fails contributes a
-    note rather than a Verdict, so the team's and the other players' answers still decide.
+    note rather than a Verdict, so the team's and the other players' answers still decide. Every row
+    carries the team's logo for the card's badge, so the badge shows before any game has started too.
     """
     abbreviation = group.abbreviation
+    logo = logos.get(abbreviation)
     game = started_game(today_games, abbreviation)
     if game is None:
         preview = next_game(schedule_for(abbreviation, get), today, abbreviation)
         if preview is None:
-            return row(group.name, detail="No more games scheduled.")
-        return row(group.name, preview=preview)
+            return {**row(group.name, detail="No more games scheduled."), "logo": logo}
+        return {**row(group.name, preview=preview), "logo": logo}
     summary = get(f"{ESPN}/summary?event={game['id']}")
     answers = player_answers(summary, group.following, today, get)
     if fan.presets or not group.following:
@@ -274,6 +276,7 @@ def team_row(group, today, today_games, get, fan, highlights):
         detail = next((note for _, note in answers if note), None)
     line = row(group.name, game_verdict=game_verdict, detail=detail)
     line["highlights"] = highlights(game)
+    line["logo"] = logo
     return line
 
 
@@ -290,9 +293,10 @@ def judged_rows(picks, now, get, reels=None):
     groups = row_groups(picks, espn_abbreviations(get))
     if not any(group.abbreviation for group in groups):
         return [unknown_row(group.name) for group in groups]
+    logos = espn_logos(get)
     scoreboard = get(f"{ESPN}/scoreboard?dates={today:%Y%m%d}")
     today_games = [event for event in scoreboard["events"] if start_time(event).date() == today]
-    return [team_row(group, today, today_games, get, picks.fan, buttons)
+    return [team_row(group, today, today_games, get, picks.fan, buttons, logos)
             if group.abbreviation else unknown_row(group.name) for group in groups]
 
 
