@@ -76,10 +76,10 @@ STYLE = """
   .card .rules p { margin:0 0 4px; }
   .card .actions { grid-column:2; grid-row:1; display:flex; flex-direction:column; gap:6px; }
   .watching { border:1px solid var(--line); background:var(--ink); color:var(--bg); border-radius:999px;
-              padding:8px 10px; font-size:.85rem; text-align:center; text-decoration:none;
+              padding:12px 16px; font-size:1rem; text-align:center; text-decoration:none;
               white-space:nowrap; }
   .highlights { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px;
-                padding:8px 10px; font-size:.85rem; text-align:center; text-decoration:none; }
+                padding:12px 16px; font-size:1rem; text-align:center; text-decoration:none; }
   .highlights:disabled { opacity:.35; }
   .dot { width:14px; height:14px; border-radius:50%; flex:none; }
   .dot.watch { background:var(--watch); }
