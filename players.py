@@ -1,26 +1,28 @@
-"""Tracked players: one row per player a fan follows, judged from the saved game and their usual minutes.
+"""Tracked players: each tracked player's night, judged from the saved game and his usual minutes, folded
+into his team's row.
 
 A fan's request names tracked players as `players=<ESPN id>:<team>:<name>`, repeated or comma-joined, and
 each player's own checks. A check is a number to reach in points, rebounds, assists, threes made, steals
 or blocks (`player_<id>_points=30`, `player_<id>_rebounds=10`, ...), or a double-double or triple-double
 tick (`player_<id>_double_double=1`, `player_<id>_triple_double=1`). Each player's checks combine with his
 own `player_<id>_join`, AND or OR, the same way Presets do, so two players can aim at different nights.
-Every check is fits, doesn't fit or not yet, and no row says which check fitted.
+Every check is fits, doesn't fit or not yet, and the team's row never says which check fitted or which
+player earned it.
 
 During a game each number projects as so far times the player's usual minutes divided by the minutes
-played so far, from 6 minutes played; under 6 the row is Too early to call. A number already reached is
-met for good, and on track when the projection reaches it. A double-double counts stats reaching 10 among
-points, rebounds, assists, steals and blocks, using the same projection; a triple-double needs three. After
-the final only what was reached counts, so a great projection cannot turn a short night into a Watch. A
-player who did not play — the game is final and no play names him and he has no minutes — gets no Verdict
-and no note, so the list never reveals the game has ended; the catch-up view is where a fan learns that.
-The setup screen finds players through available_players, which reads this season's NBA team rosters, and
-/players serves them through served.
+played so far, from 6 minutes played; under 6 the player is Too early to call. A number already reached
+is met for good, and on track when the projection reaches it. A double-double counts stats reaching 10
+among points, rebounds, assists, steals and blocks, using the same projection; a triple-double needs three.
+After the final only what was reached counts, so a great projection cannot turn a short night into a Watch.
+A player who did not play — the game is final and no play names him and he has no minutes — gets no
+Verdict and no note, so the row never reveals that he did not play; the catch-up view is where a fan learns
+that. The setup screen finds players through available_players, which reads this season's NBA team
+rosters, and /players serves them through served.
 
 Usual minutes are ESPN's season average minutes from the athlete overview, falling back to last season's
 average when this season has fewer than 5 games. The server caches each player's answer for a day, so a
 player's average is fetched once a day. Stats and minutes so far come from catchup.catch_up's replay, so a
-player's row and the catch-up view read the same game the same way.
+player's night and the catch-up view read the same game the same way.
 """
 
 from collections import namedtuple
@@ -332,60 +334,13 @@ def served(get):
                         for player in available_players(get)]}
 
 
-def _player_row(player, verdict=None, detail=None, preview=None):
-    """One row of the /rows answer for a tracked player: a team's row plus the player's id and name, so
-    the page can give the row his own rules."""
-    return {**judging.row(player.team, verdict, detail, preview), "player": player.name, "id": player.id}
+def night(summary, followed, get, day):
+    """The (verdict, detail) `followed`'s own checks give his night in `summary`, with his usual minutes
+    from ESPN's answers for `day`.
 
-
-def _unknown_player_row(player):
-    """The row for a player whose team ESPN lists no NBA team by, made without a game request."""
-    return {**judging.unknown_row(player.team), "player": player.name, "id": player.id}
-
-
-def _judge_player(followed, abbreviation, today, today_games, get, highlights=None):
-    """The row for one tracked player whose team ESPN calls `abbreviation`, on the Game day `today`, judged
-    by his own checks.
-
-    A player's own athlete answer failing — unreachable ESPN, bad JSON, or an answer this code cannot read
-    — stays in his row as a note, so the other players' and teams' rows still judge.
+    A player's own athlete answers failing — unreachable ESPN, bad JSON, or an answer this code cannot
+    read — raises BAD_ANSWER for the caller to keep as a note, so the other players and the team still
+    judge.
     """
-    player, checks = followed
-    try:
-        game = judging.started_game(today_games, abbreviation)
-        if game:
-            summary = get(f"{judging.ESPN}/summary?event={game['id']}")
-            game_verdict, detail = player_verdict(summary, player.id, checks,
-                                                  _usual_minutes(player.id, get, today))
-            line = _player_row(player, verdict=game_verdict, detail=detail)
-            if highlights is not None:
-                line["highlights"] = highlights(game)
-            return line
-        preview = judging.next_game(judging.schedule_for(abbreviation, get), today, abbreviation)
-        if preview is None:
-            return _player_row(player, detail="No more games scheduled.")
-        return _player_row(player, preview=preview)
-    except BAD_ANSWER:
-        return _player_row(player, detail=COULDNT_REACH)
-
-
-def judge(following, today, get, highlights=None):
-    """One row per tracked player in `following` for the Game day `today`, in the order given, each judged
-    by his own checks.
-
-    Only a player whose team ESPN lists is judged; any other team gets its own row and no game request, so
-    one bad pick cannot hide the other rows. A failed answer for one player stays in his row for the same
-    reason. A team with a started game today gets the player's Verdict and, when `highlights` is given,
-    its End Highlights button, and a team without one gets the Next-game preview, as a team's row does.
-    """
-    if not following:
-        return []
-    known = judging.espn_abbreviations(get)
-    abbreviations = [judging.espn_abbreviation(followed.player.team, known) for followed in following]
-    if not any(abbreviations):
-        return [_unknown_player_row(followed.player) for followed in following]
-    scoreboard = get(f"{judging.ESPN}/scoreboard?dates={today:%Y%m%d}")
-    today_games = [event for event in scoreboard["events"] if judging.start_time(event).date() == today]
-    return [_judge_player(followed, abbreviation, today, today_games, get, highlights)
-            if abbreviation else _unknown_player_row(followed.player)
-            for followed, abbreviation in zip(following, abbreviations)]
+    return player_verdict(summary, followed.player.id, followed.checks,
+                          _usual_minutes(followed.player.id, get, day))
