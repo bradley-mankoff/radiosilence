@@ -8,6 +8,8 @@ import unittest
 import urllib.error
 from datetime import date, datetime
 from html.parser import HTMLParser
+from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 # Expected times below are Dallas local time.
@@ -16,11 +18,14 @@ time.tzset()
 
 import highlights
 import players
-from app import CACHE_SECONDS, Cached, HTML_TYPE, JSON_TYPE, respond
+from app import CACHE_SECONDS, Cached, DATA_SOURCE, HTML_TYPE, JSON_TYPE, data_source, respond
 from catchup import LINE, catch_up
 from judging import ESPN, espn_logos, judge, start_time
 from players import Checks, Followed, TrackedPlayer, player_verdict
 from presets import Settings
+
+# The tests set the data source themselves, so a developer's shell cannot change their answers.
+os.environ.pop(DATA_SOURCE, None)
 
 GAME_DAY = date(2026, 10, 23)
 NOW = datetime(2026, 10, 23, 19, 0).astimezone()  # 7:00 PM Dallas time on the Game day
@@ -2852,6 +2857,63 @@ class PlayersAnswerTest(unittest.TestCase):
             {"id": "d2", "team": "DAL", "name": "Kyrie Irving"},
             {"id": "d1", "team": "DAL", "name": "Luka Doncic"},
         ]})
+
+
+class LicenseTest(unittest.TestCase):
+    def test_the_repo_carries_the_apache_license(self):
+        text = Path(__file__).resolve().with_name("LICENSE").read_text(encoding="utf-8")
+        self.assertIn("Apache License", text)
+        self.assertIn("Version 2.0, January 2004", text)
+        self.assertIn("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", text)
+        self.assertIn("END OF TERMS AND CONDITIONS", text)
+
+
+class FrontPageTest(unittest.TestCase):
+    def test_the_front_page_says_espn_use_is_personal_only(self):
+        text = Path(__file__).resolve().with_name("README.md").read_text(encoding="utf-8")
+        self.assertIn("ESPN use is personal only", text)
+
+
+class DataSourceTest(unittest.TestCase):
+    def respond_as(self, source, path, get=None):
+        get = get if get is not None else espn(night())
+        with mock.patch.dict(os.environ, {DATA_SOURCE: source}):
+            return respond(path, NOW, get)
+
+    def test_espn_is_the_default_and_its_rows_match_the_explicit_setting(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(DATA_SOURCE, None)
+            self.assertEqual(data_source(), "espn")
+            default = respond("/rows?teams=BOS,IND&presets=blow", NOW, espn(night()))
+        explicit = self.respond_as("espn", "/rows?teams=BOS,IND&presets=blow")
+        self.assertEqual(default, explicit)
+        rows = json.loads(default[2])["rows"]
+        self.assertEqual([row["team"] for row in rows], ["BOS", "IND"])
+        self.assertEqual([row["verdict"] for row in rows], ["Stay away", "Too early to call"])
+
+    def test_the_free_mix_setting_answers_clearly_instead_of_reading_espn(self):
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            raise AssertionError(f"the server read {url} for a data source it cannot use")
+
+        for path in ["/rows?teams=BOS&presets=blow",
+                     "/catchup?teams=BOS&period=4th&minutes=5&seconds=0",
+                     "/players"]:
+            status, content_type, body = self.respond_as("free-mix", path, get)
+            self.assertEqual(status, 503, path)
+            self.assertEqual(content_type, JSON_TYPE, path)
+            error = json.loads(body)["error"]
+            self.assertIn("$0 mix", error, path)
+            self.assertIn("isn't built", error, path)
+            self.assertIn(DATA_SOURCE, error, path)
+
+        status, content_type, body = self.respond_as("free-mix", "/?teams=BOS", get)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, HTML_TYPE)
+        self.assertIn("$0 mix", words(body.decode()))
+        self.assertEqual(asked, [])
 
 
 class CachingTest(unittest.TestCase):

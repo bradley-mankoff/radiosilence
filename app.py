@@ -37,6 +37,14 @@ from judging import (ESPN, TEAM_LIST, combined_verdict, espn_abbreviation, espn_
 CACHE_SECONDS = 30  # one ESPN fetch per URL per cycle; the page refreshes every 60 seconds
 TEAM_LIST_SECONDS = 24 * 60 * 60  # ESPN's team list changes only between seasons
 PORT = int(os.environ.get("PORT", "8765"))
+
+# The server setting naming where game data comes from. ESPN's terms allow personal, noncommercial use only,
+# so ESPN is the default for one person's own copy; a hosted copy selects the $0 mix once its backend lands.
+DATA_SOURCE = "RADIOSILENCE_DATA_SOURCE"
+ESPN_SOURCE = "espn"
+FREE_MIX_SOURCE = "free-mix"
+DEFAULT_SOURCE = ESPN_SOURCE
+
 STATIC_DIR = Path(__file__).resolve().with_name("static")
 
 
@@ -111,6 +119,23 @@ STATIC_FILES = {
     "icon-180.png": "image/png",
     "icon-512.png": "image/png",
 }
+
+
+def data_source():
+    """The data source this server was started with: `espn` unless RADIOSILENCE_DATA_SOURCE names another.
+
+    An empty setting means the default, so a blank line in a launchd plist leaves the page as it was.
+    """
+    return os.environ.get(DATA_SOURCE, DEFAULT_SOURCE).strip().lower() or DEFAULT_SOURCE
+
+
+def source_notice(source):
+    """The phone's words for a data source this build cannot read, so ESPN is never read in its place."""
+    if source == FREE_MIX_SOURCE:
+        return ("This copy asks for the $0 mix, which isn't built yet, so it has no Verdicts to show. "
+                f"Start it with {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
+    return (f"This copy asks for the {source} data source, which it doesn't know. "
+            f"Use {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
 
 
 def espn_outage(error):
@@ -300,25 +325,31 @@ def judged_rows(picks, now, get, reels=None):
             if group.abbreviation else unknown_row(group.name) for group in groups]
 
 
-def root_page(query, now, get, reels=None):
+def root_page(query, now, get, reels=None, notice=None):
     """The page at `/` for `query`: setup, the list of cards for the teams it names with each tracked
-    player folded into his team's card, or the catch-up screen of the team it names."""
+    player folded into his team's card, or the catch-up screen of the team it names.
+
+    `notice` is the words for a data source this build cannot read; the page says so and reads nothing.
+    """
     params = parse_qs(query)
     picks = picks_from_query(params)
     catchup_team = params.get("catchup", [""])[0].strip().upper()
     if catchup_team:
+        if notice:
+            return page.catchup_notice(picks, notice)
         return catchup_page(catchup_team, params, picks, now, get)
     showing_setup = "setup" in params or not (picks.teams or picks.following)
-    try:
-        if showing_setup:
-            return page.setup_screen(sorted(espn_abbreviations(get)), picks)
-        return page.list_screen(judged_rows(picks, now, get, reels), picks)
-    except ESPN_UNREACHABLE as error:  # say so plainly; a missing answer must not look like a Verdict
-        outage = espn_outage(error)
-        if showing_setup:
-            return page.setup_screen([], picks, notice_text=outage)
-        return page.list_screen([row(group.name) for group in row_groups(picks, set())], picks,
-                                notice_text=outage)
+    if notice is None:
+        try:
+            if showing_setup:
+                return page.setup_screen(sorted(espn_abbreviations(get)), picks)
+            return page.list_screen(judged_rows(picks, now, get, reels), picks)
+        except ESPN_UNREACHABLE as error:  # say so plainly; a missing answer must not look like a Verdict
+            notice = espn_outage(error)
+    if showing_setup:
+        return page.setup_screen([], picks, notice_text=notice)
+    return page.list_screen([row(group.name) for group in row_groups(picks, set())], picks,
+                            notice_text=notice)
 
 
 def catchup_answer(params, now, get):
@@ -347,11 +378,16 @@ def respond(path, now, get, reels=None):
     """Return (status, content type, body bytes) for a GET of `path`.
 
     `now` sets the Game day, `get` returns ESPN's JSON for a URL (the server passes a Cached fetch), and
-    `reels` finds each started game's highlights button (the server passes the Highlights cache).
+    `reels` finds each started game's highlights button (the server passes the Highlights cache). A data
+    source this build cannot read gets its notice, and ESPN is never read in its place.
     """
     url = urlsplit(path)
+    source = data_source()
+    notice = None if source == ESPN_SOURCE else source_notice(source)
     if url.path == "/presets":
         return json_answer(200, presets.definitions())
+    if notice and url.path in ("/players", "/rows", "/catchup"):
+        return json_answer(503, {"error": notice})
     if url.path == "/players":
         try:
             return json_answer(200, players.served(get))
@@ -374,7 +410,7 @@ def respond(path, now, get, reels=None):
     if static in STATIC_FILES:  # the manifest and its icons, by name, so no other path reaches disk
         return 200, STATIC_FILES[static], (STATIC_DIR / static).read_bytes()
     if url.path == "/":
-        return 200, HTML_TYPE, root_page(url.query, now, get, reels).encode()
+        return 200, HTML_TYPE, root_page(url.query, now, get, reels, notice).encode()
     return 404, TEXT_TYPE, b"Not found"
 
 

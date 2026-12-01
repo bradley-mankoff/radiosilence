@@ -40,3 +40,17 @@ Open `http://Bradleys-MacBook-Pro-2.local:8765/` on the home network, or the Tai
 
 Restart after editing: `launchctl kickstart -k gui/$UID/com.bradley.radiosilence`.
 Tests: `python3 -m unittest`.
+
+## Data source and license
+
+The code is licensed under the [Apache License 2.0](LICENSE), copyright 2026 Bradley Mankoff, so anyone may
+run and change their own copy.
+
+**ESPN use is personal only.** ESPN's terms allow personal, noncommercial use and forbid automated
+extraction, so a copy that reads ESPN is for your own personal use. A public or hosted copy needs a licensed
+data source.
+
+The server reads the `RADIOSILENCE_DATA_SOURCE` environment variable, which defaults to `espn`. Set it to
+`free-mix` to name the $0 mix (balldontlie's free tier for live score and clock plus The Odds API's free
+tier for the pre-game line). That backend has not landed yet, so a server set to `free-mix` says so plainly
+and shows no Verdicts, rather than quietly reading ESPN.
