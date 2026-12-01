@@ -74,7 +74,9 @@ STYLE = """
   .card .rules { margin-top:10px; padding-top:10px; border-top:1px solid var(--line);
                  font-size:.85rem; line-height:1.6; color:var(--dim); }
   .card .rules p { margin:0 0 4px; }
-  .card .actions { grid-column:2; grid-row:1; display:flex; flex-direction:column; gap:6px; }
+  .card .actions { grid-column:1/-1; display:flex; flex-direction:row; gap:8px; }
+  .card .actions > * { flex:1; }
+  .card .logo { width:28px; height:28px; flex:none; }
   .watching { border:1px solid var(--line); background:var(--ink); color:var(--bg); border-radius:999px;
               padding:12px 16px; font-size:1rem; text-align:center; text-decoration:none;
               white-space:nowrap; }
@@ -636,6 +638,8 @@ def card(row, picks):
     team = escape(row["team"])
     following = [followed for followed in picks.following
                  if judging.team_key(followed.player.team) == judging.team_key(row["team"])]
+    logo = row.get("logo")
+    badge = f'<img class="logo" src="{escape(logo)}" alt="">' if logo else ""
     watch = (f'<a class="watching" href="'
              f'{escape(page_href(picks, catchup_team=row["team"]))}">'
              f'I\'m watching</a>')
@@ -650,7 +654,7 @@ def card(row, picks):
         under = preview_words(preview) if preview else (row["detail"] or "")
         line = f"<small>{escape(under)}</small>" if under else ""
     return f"""<article class="card" data-team="{team}">
-<details><summary>{dot}<span class="t">{team}{line}</span></summary>
+<details><summary>{dot}{badge}<span class="t">{team}{line}</span></summary>
 <div class="rules">{rules_panel(picks.fan, following)}</div></details>
 <div class="actions">{watch}
 {highlights_button(row.get("highlights"))}</div>

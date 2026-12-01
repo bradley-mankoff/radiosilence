@@ -18,7 +18,7 @@ import highlights
 import players
 from app import CACHE_SECONDS, Cached, HTML_TYPE, JSON_TYPE, respond
 from catchup import LINE, catch_up
-from judging import ESPN, judge, start_time
+from judging import ESPN, espn_logos, judge, start_time
 from players import Checks, Followed, TrackedPlayer, player_verdict
 from presets import Settings
 
@@ -32,10 +32,16 @@ NBA_TEAMS = ["ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS"
              "OKC", "ORL", "PHI", "PHX", "POR", "SAC", "SA", "TOR", "UTAH", "WSH"]
 
 
+def logo_for(abbreviation):
+    """The logo URL ESPN's teams endpoint lists for `abbreviation`."""
+    return f"https://a.espncdn.com/i/teamlogos/nba/500/{abbreviation.lower()}.png"
+
+
 def team_list(abbreviations):
-    """ESPN's teams endpoint: every NBA team, with the abbreviation ESPN uses for it."""
+    """ESPN's teams endpoint: every NBA team, with the abbreviation ESPN uses for it and its logo."""
     return {"sports": [{"leagues": [{"teams": [
-        {"team": {"abbreviation": abbreviation, "displayName": abbreviation}}
+        {"team": {"abbreviation": abbreviation, "displayName": abbreviation,
+                   "logos": [{"href": logo_for(abbreviation)}]}}
         for abbreviation in abbreviations]}]}]}
 
 
@@ -510,6 +516,9 @@ def team_roster(team, players):
 
 
 class JudgingTest(unittest.TestCase):
+    def test_espn_logos_maps_abbreviations_to_logo_urls(self):
+        self.assertEqual(espn_logos(espn({})), {abbr: logo_for(abbr) for abbr in NBA_TEAMS})
+
     def test_one_row_per_team_for_the_night(self):
         rows = {row["team"]: row for row in judge(
             ["BOS", "NY", "IND", "MIA", "LAL", "DEN", "DAL", "SA"], GAME_DAY, espn(night()),
@@ -815,7 +824,8 @@ class RowsResponseTest(unittest.TestCase):
     def test_a_finished_game_row_has_the_same_shape_as_a_live_one(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
         self.assertEqual(set(rows["BOS"]), set(rows["IND"]))
-        self.assertEqual(set(rows["BOS"]), {"team", "verdict", "detail", "next_game", "highlights"})
+        self.assertEqual(set(rows["BOS"]), {"team", "verdict", "detail", "next_game", "highlights",
+                                              "logo"})
         self.assertEqual(rows["BOS"]["highlights"], WAITING)
 
     def test_names_espn_does_not_know_do_not_blank_the_other_rows(self):
@@ -864,7 +874,7 @@ class RowsResponseTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"][0],
                          {"team": "BOS", "verdict": None,
                           "detail": "Pick a Preset to judge this game.", "next_game": None,
-                          "highlights": WAITING})
+                          "highlights": WAITING, "logo": logo_for("BOS")})
 
     def test_an_unreachable_espn_is_an_error_not_a_verdict(self):
         def offline(url):
@@ -1392,10 +1402,10 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
-             "next_game": None, "highlights": WAITING},
+             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL")},
             {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
-             "highlights": WAITING},
+             "highlights": WAITING, "logo": logo_for("BOS")},
         ])
 
     def test_each_teams_row_is_judged_by_the_checks_on_its_own_players(self):
@@ -1427,7 +1437,7 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
-             "next_game": None, "highlights": WAITING},
+             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL")},
         ])
 
     def test_a_watch_row_does_not_say_whether_the_team_or_a_player_earned_it(self):
@@ -1811,6 +1821,14 @@ class PageTest(PageServing):
 
     def test_a_too_early_card_has_a_yellow_dot_and_no_verdict_word(self):
         self.assert_dot("IND", "Too early to call", "early", "#e3b341")
+
+    def test_a_team_card_shows_the_teams_logo_beside_its_initials(self):
+        card = cards(self.page("/?teams=DAL&presets=blow"))["DAL"]
+        self.assertIn(f'<img class="logo" src="{logo_for("DAL")}" alt="">', card)
+
+    def test_a_card_for_a_team_espn_does_not_list_shows_no_badge(self):
+        card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
+        self.assertNotIn("<img", card)
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
