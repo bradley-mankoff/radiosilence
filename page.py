@@ -862,6 +862,7 @@ def catchup_screen(team, picks, game_id, answer, moment, tab):
     controls = CATCHUP_CONTROLS % {"key": json.dumps(CATCHUP_KEY % {"game": game_id}),
                                    "tops": json.dumps(catchup.CLOCK_SECONDS)}
     body = f"""<main id="main">
+{back_link(picks)}
 {controls}
 <h1>Where you are in the recording</h1>
 {catchup_form(view, tab)}
