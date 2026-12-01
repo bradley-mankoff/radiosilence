@@ -4,7 +4,7 @@
 <dict>
   <key>Label</key><string>com.bradley.radiosilence</string>
   <key>ProgramArguments</key>
-  <array><string>/opt/homebrew/bin/python3</string><string>/Users/bradley_mankoff/Developer/personal_code/radiosilence/app.py</string></array>
+  <array><string>/opt/homebrew/bin/python3</string><string>/Users/bradley_mankoff/Developer/projects/radiosilence/app.py</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardErrorPath</key><string>/tmp/radiosilence.log</string>

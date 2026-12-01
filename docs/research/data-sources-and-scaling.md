@@ -1,6 +1,6 @@
 # Data sources and scaling: win probability for every team
 
-Date: 2026-10-25. Codebase: Bad Game Warning (`app.py` in `/Users/bradley_mankoff/Developer/personal_code/bad_game_warning`), a spoiler-free page that reads ESPN's unofficial public site API (`site.api.espn.com`) and sends the phone only a verdict, never a score, clock, or percentage. Question: how to scale from one Dallas Mavericks page to all teams, possibly other leagues, with per-team criteria.
+Date: 2026-10-25. Codebase: Bad Game Warning (`app.py` in `/Users/bradley_mankoff/Developer/projects/bad_game_warning`), a spoiler-free page that reads ESPN's unofficial public site API (`site.api.espn.com`) and sends the phone only a verdict, never a score, clock, or percentage. Question: how to scale from one Dallas Mavericks page to all teams, possibly other leagues, with per-team criteria.
 
 ## Answer
 
