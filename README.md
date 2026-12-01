@@ -14,9 +14,8 @@ Open the page and pick any number of the 30 NBA teams and, if you like, players 
 The Presets that ship are **Wins for my team**, **No blowout losses**, **Close games** and
 **High-scoring games**. Setup offers them as chips: pick any number, choose whether a game must fit all of
 them (AND) or any one (OR), and move each one's sliders, which show their values as they move (98%, 5
-points, 6:00 left in the 2nd). Your edits overwrite the shipped values on the phone, Reset to default puts
-them back, and setup warns you when everything you picked judges only the final: then the time a Watch
-appears, or doesn't, can hint at overtime if you remember the tip-off.
+points, 6:00 left in the 2nd). Your edits overwrite the shipped values on the phone, and Reset to default
+puts them back.
 
 Tracking a player folds his checks into his team's card, with his own settings: set numbers to reach for
 points, rebounds, assists, threes made, steals and blocks, tick double-double or triple-double, and choose

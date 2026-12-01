@@ -16,7 +16,7 @@ from collections import namedtuple
 # step it moves in (one second unless it names a moment, which moves in 30-second steps).
 Slider = namedtuple("Slider", "parameter name default low high unit step", defaults=(1,))
 # One Preset: the key its settings are named by, its words, the sliders it has, and whether it judges
-# only the final (Wins for my team), which setup warns about because a Watch's timing can hint at overtime.
+# only the final (Wins for my team).
 Preset = namedtuple("Preset", "key name sliders final_only", defaults=(False,))
 
 WINS = Preset("wins", "Wins for my team", (), True)

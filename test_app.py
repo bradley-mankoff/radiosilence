@@ -2353,20 +2353,16 @@ class PresetSetupTest(PageServing):
                           for parameter in ("blow_upper", "high_total")],
                          ["98", "240"])
 
-    def test_the_overtime_warning_warns_that_a_watchs_timing_can_hint_at_overtime(self):
+    def test_setup_no_longer_warns_that_a_watchs_timing_can_hint_at_overtime(self):
         setup = self.page("/?setup=1&presets=wins")
-        warning = words(re.search(r'<p class="notice" id="overtime"[^>]*>(.*?)</p>', setup, re.S).group(1))
-        self.assertEqual(warning, "Every setting you picked judges only the final, so if you remember when "
-                                  "the game tipped off, the time a Watch appears, or doesn't, can hint at "
-                                  "overtime.")
+        self.assertNotIn('id="overtime"', setup)
+        self.assertNotIn("hint at overtime", setup)
 
-    def test_the_overtime_warning_shows_only_when_every_picked_preset_judges_the_final(self):
-        def warning(path):
-            return next(attrs for tag, attrs in tags(self.page(path)) if attrs.get("id") == "overtime")
-        self.assertNotIn("hidden", warning("/?setup=1&presets=wins"))
-        self.assertIn("hidden", warning("/?setup=1"))
-        self.assertIn("hidden", warning("/?setup=1&presets=blow"))
-        self.assertIn("hidden", warning("/?setup=1&presets=wins,blow"))
+    def test_no_combination_of_presets_brings_the_overtime_warning_back(self):
+        for path in ("/?setup=1", "/?setup=1&presets=blow", "/?setup=1&presets=wins,blow"):
+            setup = self.page(path)
+            self.assertNotIn('id="overtime"', setup, path)
+            self.assertNotIn("hint at overtime", setup, path)
 
     def test_the_page_keeps_the_settings_a_request_names_on_the_phone(self):
         remembered = script(self.page("/?teams=BOS&presets=blow&join=AND&blow_upper=97"), "function settingsQuery")
@@ -2403,10 +2399,11 @@ class PresetSetupTest(PageServing):
         controls = self.controls()
         self.assertIn("done.disabled = picked.length === 0 && chosen.players.length === 0;", controls)
 
-    def test_the_overtime_warning_follows_the_presets_and_player_checks_the_fan_picks(self):
+    def test_the_setup_script_carries_no_overtime_warning(self):
         controls = self.controls()
-        self.assertIn("warning.hidden = !(picked.length && picked.every(key => finalOnly.has(key)) "
-                      "&& !playerChecks());", controls)
+        self.assertNotIn("finalOnly", controls)
+        self.assertNotIn('form.querySelector("#overtime")', controls)
+        self.assertNotIn("warning.hidden", controls)
 
     def test_tapping_a_card_lists_the_presets_the_and_or_and_the_values_applied(self):
         card = cards(self.page("/?teams=BOS&presets=blow,close&join=AND"
@@ -2538,15 +2535,13 @@ class PlayerSetupTest(PageServing):
         controls = script(self.page("/?setup=1"), "player-search")
         self.assertIn("dropPanel(event.target.value);", controls)
 
-    def test_a_player_check_keeps_the_overtime_warning_away(self):
+    def test_a_player_check_carries_no_overtime_warning(self):
         setup = self.page("/?setup=1&presets=wins&players=d1:DAL:Luka%20Doncic&player_d1_points=10")
-        warning = next(attrs for tag, attrs in tags(setup) if attrs.get("id") == "overtime")
-        self.assertIn("hidden", warning)
+        self.assertNotIn('id="overtime"', setup)
 
-    def test_a_tracked_player_with_no_checks_leaves_the_overtime_warning_on(self):
+    def test_a_tracked_player_with_no_checks_carries_no_overtime_warning(self):
         setup = self.page("/?setup=1&presets=wins&players=d1:DAL:Luka%20Doncic")
-        warning = next(attrs for tag, attrs in tags(setup) if attrs.get("id") == "overtime")
-        self.assertNotIn("hidden", warning)
+        self.assertNotIn('id="overtime"', setup)
 
     def test_the_page_saves_picked_players_on_the_phone(self):
         remembered = script(self.page("/?setup=1"), "localStorage.getItem(PLAYERS)")

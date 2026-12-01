@@ -29,8 +29,6 @@ NEW_PLAYER = "__PLAYER__"
 DOT_CLASSES = {"Watch": "watch", "Stay away": "stay", "Too early to call": "early"}
 JOIN_WORDS = {"OR": "Any one fits (OR)", "AND": "All must fit (AND)"}
 QUARTERS = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
-OVERTIME_WARNING = ("Every setting you picked judges only the final, so if you remember when the game "
-                    "tipped off, the time a Watch appears, or doesn't, can hint at overtime.")
 # What one request's page carries: the fan's own team picks, the fan's Presets and slider values, and each
 # tracked player with his own checks. Every screen and every link needs all three, so they travel as one
 # value, and `teams` is only ever the fan's picks, never the team a tracked player happens to play for.
@@ -93,7 +91,7 @@ STYLE = """
   .notice { margin:10px 18px; padding:10px 12px; border-left:3px solid var(--early);
             background:#221f15; font-size:.85rem; }
   .note { margin:10px 18px; color:var(--dim); font-size:.85rem; }
-  .group[hidden], .notice[hidden] { display:none; }
+  .group[hidden] { display:none; }
   .pickers { display:flex; gap:8px; padding:0 18px; }
   .pickers select { flex:1; min-width:0; background:var(--card); color:var(--ink);
                     border:1px solid var(--line); border-radius:10px; padding:10px; font-size:1rem; }
@@ -194,14 +192,12 @@ CONTROLS = """<script>
   // Only a section that names a Preset hides and shows with that Preset's chip; the shared Timing
   // sliders are always on screen, and each tracked player's section sits with his chip.
   const groups = Array.from(form.querySelectorAll("section[data-preset]"));
-  const finalOnly = new Set(chips.filter(chip => "finalOnly" in chip.dataset).map(chip => chip.value));
   const panels = form.querySelector("#player-checks");
   const template = document.getElementById("player-checks-template");
   const picks = form.querySelector("#player-picks");
   const search = form.querySelector("#player-search");
   const results = form.querySelector("#player-results");
   const done = form.querySelector("#done");
-  const warning = form.querySelector("#overtime");
   let roster = [];
 
   function settings() {
@@ -226,17 +222,11 @@ CONTROLS = """<script>
   function remember() {
     try { localStorage.setItem(SETTINGS, JSON.stringify(settings())); } catch (error) {}
   }
-  // A player's own checks keep the overtime warning away: a number to reach, or a double tick.
-  function playerChecks() {
-    return Array.from(form.elements).some(field => field.name && field.name.startsWith("player_")
-      && (field.type === "range" ? Number(field.value) > 0 : field.type === "checkbox" && field.checked));
-  }
   function show() {
     const chosen = settings();
     const picked = chosen.presets;
     for (const group of groups) group.hidden = !picked.includes(group.dataset.preset);
     done.disabled = picked.length === 0 && chosen.players.length === 0;
-    warning.hidden = !(picked.length && picked.every(key => finalOnly.has(key)) && !playerChecks());
     remember();
   }
   function playerToken(player) {
@@ -522,20 +512,6 @@ def player_checks_template():
             f'{player_checks_panel(NEW_PLAYER, "", players.Checks())}</template>')
 
 
-def judges_only_the_final(picks):
-    """Whether every setting the fan picked judges only the final, so the time a Watch appears, or does
-    not, can hint at overtime to a fan who remembers the tip-off."""
-    return (bool(picks.fan.presets) and all(preset.final_only for preset in picks.fan.presets)
-            and not any(followed.checks for followed in picks.following))
-
-
-def overtime_warning(picks):
-    """The warning about a Watch's timing hinting at overtime, kept in the markup so the page's script can
-    show it the moment every setting the fan picked judges only the final."""
-    return (f'<p class="notice" id="overtime"{"" if judges_only_the_final(picks) else " hidden"}>'
-            f'{escape(OVERTIME_WARNING)}</p>')
-
-
 def setup_screen(team_names, picks, notice_text=None):
     """Setup: the fan's teams and players, the Presets they like to watch, each tracked player's own
     checks with their sliders, and Done."""
@@ -545,8 +521,7 @@ def setup_screen(team_names, picks, notice_text=None):
         for team in team_names)
     chips = "".join(
         f'<label class="pick"><input type="checkbox" name="presets" value="{preset.key}"'
-        f'{" checked" if preset in picks.fan.presets else ""}'
-        f'{" data-final-only" if preset.final_only else ""}>{escape(preset.name)}</label>'
+        f'{" checked" if preset in picks.fan.presets else ""}>{escape(preset.name)}</label>'
         for preset in presets.SHIPPED)
     joins = join_picks("join", picks.fan.join)
     groups = "".join(preset_group(preset, picks.fan) for preset in presets.SHIPPED if preset.sliders)
@@ -565,7 +540,6 @@ def setup_screen(team_names, picks, notice_text=None):
 <h2>Combine with</h2>
 <div class="picks">{joins}</div>
 {timing_group(picks.fan)}
-{overtime_warning(picks)}
 <button class="btn primary" id="done" type="submit"{"" if picks.fan.presets or picks.following else " disabled"}>Done</button>
 {cancel}
 </form>
