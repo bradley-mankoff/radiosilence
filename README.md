@@ -6,8 +6,8 @@ Open the page and pick any number of the 30 NBA teams and, if you like, players 
 
 - **Watch** (green): your Presets fit the game, or a tracked player on that team is on track for his
   checks. The card never says which.
-- **Stay away** (red): none of them fit. No blowout losses reads Stay away once the opponent's chance
-  passes 98%, holds it until the chance drops below 95%, and freezes the answer at 5:00 left in the 4th.
+- **Stay away** (red): none of them fit. No blowout losses reads Stay away while the opponent's chance
+  is 98% or more, and freezes the answer at 5:00 left in the 4th.
 - **Too early to call** (yellow): not enough of the game has been played to judge yet; Wins for my team
   waits for the final.
 

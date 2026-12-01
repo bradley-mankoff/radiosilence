@@ -8,7 +8,7 @@ Rules every change must keep:
 
 - The phone never receives anything about a game later than the moment the fan names in the catch-up box score, not even in the page source. With no moment named, only the Verdict and its one-line detail leave the server: no score, clock, quarter or win-probability percentage (the Boss, 2026-11-14).
 - The page never makes clear whether a game is over, because a game still going when it ought to have ended gives away overtime. It hides the tip-off time once a game has started, and warns a fan whose only settings judge the final that the timing of a hint can give away overtime (the Boss, 2026-11-14).
-- Each Verdict follows the fan's Presets and slider values, and a team's row also folds in every tracked player on that team. No blowout losses holds its Stay away until the opponent's chance drops below the lower line, so a game can go from Stay away back to Watch, and freezes the answer after Freeze at.
+- Each Verdict follows the fan's Presets and slider values, and a team's row also folds in every tracked player on that team. No blowout losses reads Stay away while the opponent's chance sits at or above its line, so a game can move between Watch and Stay away, and freezes the answer after Freeze at.
 - The server may be several files: `app.py` serves the page, its static files and the JSON rows, `page.py` renders the page, `judging.py` works out each team's row from ESPN's JSON (allowed by the Spec of radiosilence-452), `players.py` judges each tracked player's night and serves this season's rosters, `catchup.py` rebuilds the score, box score and plays as of a fan's moment from the saved play-by-play, and `highlights.py` finds each started game's End Highlights reel on the NBA's YouTube channel.
 
 ## Build & Test
