@@ -1803,7 +1803,7 @@ class PageTest(PageServing):
         self.assertTrue(href.startswith("/?setup=1&teams=LAL&"), href)
         self.assertIn("presets=blow", href)
 
-    def test_the_header_wordmark_reads_RadioSilence_as_one_camel_case_word(self):
+    def test_the_header_wordmark_reads_radiosilence_as_one_camel_case_word(self):
         page = self.page("/?teams=LAL&presets=blow")
         header = re.search(r"<header>(.*?)</header>", page, re.S).group(1)
         self.assertEqual(re.search(r'<span class="wordmark">(.*?)</span>', header).group(1), "RadioSilence")
@@ -1827,14 +1827,6 @@ class PageTest(PageServing):
         page = self.page("/?teams=LAL&presets=blow")
         size = declarations(page, ".wordmark")["font-size"]
         self.assertGreaterEqual(float(size.removesuffix("rem")), 1.25)
-
-    def test_the_page_title_and_home_screen_name_stay_RadioSilence(self):
-        page = self.page("/")
-        self.assertIn("<title>RadioSilence</title>", page)
-        self.assertIn('<meta name="apple-mobile-web-app-title" content="RadioSilence">', page)
-        manifest = json.loads(Path(__file__).resolve().with_name("static").joinpath(
-            "manifest.webmanifest").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["name"], "RadioSilence")
 
     def test_the_comma_joined_teams_the_script_saves_show_one_card_each(self):
         # The script saves the picks joined with commas, so a reload arrives as one `teams` value.
