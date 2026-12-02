@@ -28,12 +28,12 @@ from winprob import home_win_chance  # noqa: E402
 
 SIGMAS = [round(0.20 + 0.01 * step, 2) for step in range(31)]  # 0.20 to 0.50
 SPREAD_WEIGHTS = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5]
-SHIPPED_LINE = BLOW.sliders[0].default / 100  # the Stay away line No blowout losses ships with, 0.98
+STAY_AWAY_LINE = BLOW.sliders[0].default / 100  # the Stay away line No blowout losses ships with, 0.98
 TEAM = "DAL"
 # The earlier model's deployment parameters: docs/research/own_model.py's sigma, spread weight and possession.
 EARLIER_SIGMA, EARLIER_WEIGHT, EARLIER_POSSESSION = 0.33, 1.0, 0.5
 
-Fit = namedtuple("Fit", "sigma spread_weight log_loss games states")
+Fit = namedtuple("Fit", "sigma spread_weight log_loss games plays")
 
 
 def seconds_remaining(period, clock):
@@ -60,7 +60,7 @@ def pregame_line(summary):
     return None
 
 
-def game_states(summary):
+def scored_plays(summary):
     """(home lead, seconds remaining, Pre-Game Line or None, whether home won), one per play that carries a score."""
     competitors = summary["header"]["competitions"][0]["competitors"]
     home = next(side for side in competitors if side["homeAway"] == "home")
@@ -73,24 +73,29 @@ def game_states(summary):
             for play in summary.get("plays", []) if "homeScore" in play]
 
 
-def log_loss(states, sigma, spread_weight):
-    """Mean negative log of the chance the model gave each state's actual winner; lower is better."""
+def log_loss(plays, sigma, spread_weight):
+    """Mean negative log of the chance the model gave each play's actual winner; lower is better."""
     total = 0.0
-    for lead, left, line, home_won in states:
+    for lead, left, line, home_won in plays:
         chance = min(max(home_win_chance(lead, left, line, sigma, spread_weight), 1e-6), 1 - 1e-6)
         total -= math.log(chance if home_won else 1 - chance)
-    return total / len(states)
+    return total / len(plays)
 
 
 def fit(summaries):
     """The grid point with the lowest mean log-loss over every scored play of the finished games in `summaries`."""
-    states = [state for summary in summaries for state in game_states(summary)]
-    loss, sigma, spread_weight = min((log_loss(states, sigma, weight), sigma, weight)
+    plays = [play for summary in summaries for play in scored_plays(summary)]
+    loss, sigma, spread_weight = min((log_loss(plays, sigma, weight), sigma, weight)
                                      for sigma in SIGMAS for weight in SPREAD_WEIGHTS)
-    return Fit(sigma, spread_weight, loss, len(summaries), len(states))
+    return Fit(sigma, spread_weight, loss, len(summaries), len(plays))
 
 
-def window_calls(summary, sigma, spread_weight):
+def opponent_chance(home_chance, team_is_home):
+    """The chance TEAM's opponent wins, from the home team's chance: the away side's when TEAM is home."""
+    return 1 - home_chance if team_is_home else home_chance
+
+
+def first_stay_away_moments(summary, sigma, spread_weight):
     """Game seconds of the first Stay away in the Judging window for the new model and the earlier one, or None each.
 
     The window is the shipped one: from Judge from to Freeze at, in game time. The earlier model's possession is
@@ -116,16 +121,16 @@ def window_calls(summary, sigma, spread_weight):
         new_home = home_win_chance(lead, remaining, line, sigma, spread_weight)
         earlier_home = own_model.model_home(lead, remaining, prior, possession.get(play["id"], 0),
                                             EARLIER_SIGMA, EARLIER_WEIGHT, EARLIER_POSSESSION)
-        if first_new is None and (1 - new_home if team_is_home else new_home) >= SHIPPED_LINE:
+        if first_new is None and opponent_chance(new_home, team_is_home) >= STAY_AWAY_LINE:
             first_new = moment
-        if first_earlier is None and (1 - earlier_home if team_is_home else earlier_home) >= SHIPPED_LINE:
+        if first_earlier is None and opponent_chance(earlier_home, team_is_home) >= STAY_AWAY_LINE:
             first_earlier = moment
     return first_new, first_earlier
 
 
 def compare(summaries, sigma, spread_weight):
     """Print how many games each model calls Stay away in the Judging window, and where they agree."""
-    pairs = [window_calls(summary, sigma, spread_weight) for summary in summaries]
+    pairs = [first_stay_away_moments(summary, sigma, spread_weight) for summary in summaries]
     new = [first for first, _ in pairs if first is not None]
     earlier = [first for _, first in pairs if first is not None]
     both = [(first, other) for first, other in pairs if first is not None and other is not None]
@@ -144,11 +149,11 @@ def main():
     summaries = [json.load(open(path)) for path in glob.glob(os.path.join(cache, "*.json"))]
     summaries.sort(key=lambda summary: summary["header"]["competitions"][0]["date"])
     wins = sum(1 for summary in summaries if team_won(summary))
-    print(f"{len(summaries)} finished games, {wins} wins; shipped Stay away line {SHIPPED_LINE:.2f}")
+    print(f"{len(summaries)} finished games, {wins} wins; shipped Stay away line {STAY_AWAY_LINE:.2f}")
 
     everything = fit(summaries)
     print(f"fit on all games: sigma {everything.sigma}, spread weight {everything.spread_weight}, "
-          f"log-loss {everything.log_loss:.4f} over {everything.states} plays")
+          f"log-loss {everything.log_loss:.4f} over {everything.plays} plays")
     compare(summaries, everything.sigma, everything.spread_weight)
 
     half = len(summaries) // 2

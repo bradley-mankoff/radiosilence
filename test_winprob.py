@@ -13,20 +13,19 @@ import fit_winprob  # noqa: E402
 from winprob import home_win_chance  # noqa: E402
 
 
-def game(home_score, away_score, plays, spread=None, winprobability=None):
-    """A finished game in ESPN's summary shape, with the home side DAL and the Pre-Game Line from `spread`."""
-    summary = {
+def game(home_score, away_score, plays, spread=None):
+    """A finished game in ESPN's summary shape, with the home side DAL and the Pre-Game Line from `spread`.
+
+    The pickcenter entry is always present, so a None spread is a game with no line and no test branches on it.
+    """
+    return {
         "header": {"competitions": [{"competitors": [
             {"homeAway": "home", "score": str(home_score), "team": {"abbreviation": "DAL"}},
             {"homeAway": "away", "score": str(away_score), "team": {"abbreviation": "BOS"}},
         ]}]},
         "plays": plays,
+        "pickcenter": [{"spread": spread}],
     }
-    if spread is not None:
-        summary["pickcenter"] = [{"spread": spread}]
-    if winprobability is not None:
-        summary["winprobability"] = winprobability
-    return summary
 
 
 def play(play_id, period, clock, home_score, away_score):
@@ -43,6 +42,8 @@ HOME_TRAILS_AND_LOSES = game(98, 110, [
     play("3", 4, "3:00", 90, 100),
     play("4", 4, "0:00", 98, 110),
 ])
+THREE_GAMES = [HOME_LEADS_AND_WINS, HOME_TRAILS_AND_LOSES, game(100, 99, [
+    play("5", 1, "11:00", 2, 0), play("6", 2, "5:00", 50, 40), play("7", 3, "1:00", 80, 79)])]
 
 
 class WinProbabilityTest(unittest.TestCase):
@@ -50,7 +51,8 @@ class WinProbabilityTest(unittest.TestCase):
         self.assertEqual(home_win_chance(0, 2880), 0.5)
 
     def test_a_missing_line_counts_as_an_even_line(self):
-        self.assertEqual(home_win_chance(4, 900, None), home_win_chance(4, 900, 0.0))
+        # Phi(4 / (0.28 * sqrt(900))) = Phi(0.4762), from statistics.NormalDist.
+        self.assertAlmostEqual(home_win_chance(4, 900, None), 0.6830, places=4)
 
     def test_a_big_late_lead_is_near_certain(self):
         self.assertGreater(home_win_chance(20, 60), 0.999)
@@ -77,16 +79,16 @@ class WinProbabilityTest(unittest.TestCase):
 
 
 class FitTest(unittest.TestCase):
-    def test_counts_every_scored_play_of_each_game(self):
-        fit = fit_winprob.fit([HOME_LEADS_AND_WINS, HOME_TRAILS_AND_LOSES, game(100, 99, [
-            play("5", 1, "11:00", 2, 0), play("6", 2, "5:00", 50, 40), play("7", 3, "1:00", 80, 79)])])
-        self.assertEqual(fit.games, 3)
-        self.assertEqual(fit.states, 7)
+    def test_counts_each_finished_game(self):
+        self.assertEqual(fit_winprob.fit(THREE_GAMES).games, 3)
+
+    def test_counts_every_play_that_carries_a_score(self):
+        self.assertEqual(fit_winprob.fit(THREE_GAMES).plays, 7)
 
     def test_ignores_espn_win_probability_values(self):
         # ESPN's per-play percentages are facts the fit must never read, so wrong ones must not move it.
         bogus = [{"playId": "1", "homeWinPercentage": 0.01}, {"playId": "2", "homeWinPercentage": 0.99}]
-        with_bogus = fit_winprob.fit([game(110, 98, HOME_LEADS_AND_WINS["plays"], winprobability=bogus)])
+        with_bogus = fit_winprob.fit([dict(game(110, 98, HOME_LEADS_AND_WINS["plays"]), winprobability=bogus)])
         without = fit_winprob.fit([HOME_LEADS_AND_WINS])
         self.assertEqual(with_bogus, without)
 
