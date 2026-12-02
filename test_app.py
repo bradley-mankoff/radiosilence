@@ -3115,6 +3115,13 @@ class PreGameLineTest(unittest.TestCase):
         card = cards(body.decode())["DAL"]
         self.assertIn("<small>Pre-Game Line<br>Mavericks favored by 4.5</small>", card)
 
+    def test_a_card_shows_even_for_a_zero_line(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, 0, HOUSTON)]))
+        status, content_type, body = respond("/?teams=DAL&presets=blow", BEFORE_TIP_OFF, get,
+                                             lines=odds.PreGameLines(LINE_KEY, get))
+        card = cards(body.decode())["DAL"]
+        self.assertIn("<small>Pre-Game Line<br>Even</small>", card)
+
     def test_a_card_keeps_the_pre_game_line_beside_its_verdict_after_tip_off(self):
         get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
         lines = odds.PreGameLines(LINE_KEY, get)
