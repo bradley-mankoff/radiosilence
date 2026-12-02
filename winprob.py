@@ -5,8 +5,9 @@ ESPN's percentages. It is a Stern-style Brownian-motion model: the home lead dri
 expected margin, and its spread grows with the square root of the time left, so P(home win) is the normal CDF
 of mean / spread, with mean = lead + spread_weight * expected_margin * left / 2880 and spread = sigma * sqrt(left).
 It takes no possession, because the $0 mix carries no plays. SIGMA and SPREAD_WEIGHT were fitted on game outcomes
-by docs/research/fit_winprob.py on the 83 finished 2025-26 Mavericks games; the fit and its check against the
-Stay away line are in docs/research/own-win-probability-fit.md.
+by docs/research/fit_winprob.py on the 83 finished 2025-26 Mavericks games, among the constants that make no Stay
+away call in a game decided by 5 points or fewer and no more calls than the earlier model; the fit and its check
+against the Stay away line are in docs/research/own-win-probability-fit.md.
 
 The Pre-Game Line is in points from the home side, as betting lines are quoted: -4.5 means the home team is
 favored by 4.5, and None means no line was captured before tip-off, which counts as an even line.
@@ -14,7 +15,7 @@ favored by 4.5, and None means no line was captured before tip-off, which counts
 
 import math
 
-SIGMA = 0.28  # points of noise per square root of a second left, fitted on game outcomes
+SIGMA = 0.35  # points of noise per square root of a second left, fitted on game outcomes and the Stay away check
 SPREAD_WEIGHT = 1.0  # how far the Pre-Game Line's expected margin carries into the game, fitted on game outcomes
 REGULATION = 2880  # seconds in regulation, the scale the Pre-Game Line's drift is measured against
 

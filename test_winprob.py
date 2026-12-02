@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "docs", "research"))
 
 import fit_winprob  # noqa: E402
+import winprob  # noqa: E402
 from winprob import home_win_chance  # noqa: E402
 
 
@@ -20,8 +21,8 @@ def game(home_score, away_score, plays, spread=None):
     """
     return {
         "header": {"competitions": [{"competitors": [
-            {"homeAway": "home", "score": str(home_score), "team": {"abbreviation": "DAL"}},
-            {"homeAway": "away", "score": str(away_score), "team": {"abbreviation": "BOS"}},
+            {"homeAway": "home", "score": str(home_score), "team": {"id": "6", "abbreviation": "DAL"}},
+            {"homeAway": "away", "score": str(away_score), "team": {"id": "2", "abbreviation": "BOS"}},
         ]}]},
         "plays": plays,
         "pickcenter": [{"spread": spread}],
@@ -30,7 +31,7 @@ def game(home_score, away_score, plays, spread=None):
 
 def play(play_id, period, clock, home_score, away_score):
     return {"id": play_id, "period": {"number": period}, "clock": {"displayValue": clock},
-            "homeScore": home_score, "awayScore": away_score}
+            "type": {"text": "Jump Shot"}, "homeScore": home_score, "awayScore": away_score}
 
 
 # Home leads 10 with 3:00 left in the 4th and wins; home trails by 10 at the same moment and loses.
@@ -45,14 +46,22 @@ HOME_TRAILS_AND_LOSES = game(98, 110, [
 THREE_GAMES = [HOME_LEADS_AND_WINS, HOME_TRAILS_AND_LOSES, game(100, 99, [
     play("5", 1, "11:00", 2, 0), play("6", 2, "5:00", 50, 40), play("7", 3, "1:00", 80, 79)])]
 
+# Dallas trails by 15 with 8:00 left in the 4th and loses by 5. Sigma 0.28, the constants shipped before the
+# safety check, calls Stay away at 8:00, inside the Judging window, while the opponent's chance is 99.3%.
+LOST_BY_FIVE = game(90, 95, [
+    play("8", 4, "8:00", 80, 95),
+    play("9", 4, "5:00", 85, 95),
+    play("10", 4, "0:00", 90, 95),
+])
+
 
 class WinProbabilityTest(unittest.TestCase):
     def test_tied_at_tip_off_with_no_line_is_even(self):
         self.assertEqual(home_win_chance(0, 2880), 0.5)
 
     def test_a_missing_line_counts_as_an_even_line(self):
-        # Phi(4 / (0.28 * sqrt(900))) = Phi(0.4762), from statistics.NormalDist.
-        self.assertAlmostEqual(home_win_chance(4, 900, None), 0.6830, places=4)
+        # Phi(4 / (0.35 * sqrt(900))) = Phi(0.3810), from statistics.NormalDist.
+        self.assertAlmostEqual(home_win_chance(4, 900, None), 0.6484, places=4)
 
     def test_a_big_late_lead_is_near_certain(self):
         self.assertGreater(home_win_chance(20, 60), 0.999)
@@ -102,6 +111,17 @@ class FitTest(unittest.TestCase):
         fit = fit_winprob.fit([HOME_LEADS_AND_WINS, HOME_TRAILS_AND_LOSES])
         self.assertGreater(home_win_chance(10, 180, None, fit.sigma, fit.spread_weight), 0.5)
         self.assertLess(home_win_chance(-10, 180, None, fit.sigma, fit.spread_weight), 0.5)
+
+    def test_the_fit_calls_no_stay_away_in_a_game_lost_by_five(self):
+        fitted = fit_winprob.fit([LOST_BY_FIVE])
+        new, _ = fit_winprob.first_stay_away_moments(LOST_BY_FIVE, fitted.sigma, fitted.spread_weight)
+        self.assertIsNone(new)
+
+
+class ShippedModelTest(unittest.TestCase):
+    def test_the_shipped_constants_call_no_stay_away_in_a_game_lost_by_five(self):
+        new, _ = fit_winprob.first_stay_away_moments(LOST_BY_FIVE, winprob.SIGMA, winprob.SPREAD_WEIGHT)
+        self.assertIsNone(new)
 
 
 if __name__ == "__main__":
