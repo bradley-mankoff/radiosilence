@@ -21,7 +21,7 @@ Against the shipped No blowout losses line of 98%, the new model calls Stay away
 
 A grid search covers sigma from 0.20 to 0.50 and spread weight from 0.0 to 1.5. Each grid point gets a mean log-loss over every scored play, scoring each play by the chance the model gave the team that won. The fit then keeps the lowest-loss grid point that passes the safety check:
 
-- No game decided by 5 points or fewer gets a Stay away call. This is a stricter reading than the Bead's "lost by 5 or fewer": a win by 5 or fewer also counts as close. No call in the chosen constants falls in a win, so this changes no number here.
+- No game decided by 5 points or fewer gets a Stay away call. This is a stricter reading than the Bead's "lost by 5 or fewer": a win by 5 or fewer also counts. No call in the chosen constants falls in a win, so this changes no number here.
 - Its Stay away calls are no more numerous than the earlier model's on the same games.
 
 The log-loss alone would pick sigma 0.28, which makes the two close-loss calls. The table shows the trade-off across the sigma values that matter, at spread weight 1.0 unless noted. Calls are on the full season, at the shipped 98% line, in the Judging window.
@@ -37,11 +37,11 @@ The log-loss alone would pick sigma 0.28, which makes the two close-loss calls. 
 | Sigma 0.36 | 0.4188 | 24 | 0 | 24 |
 | Sigma 0.36, spread weight 0.0 (the first-half fit) | 0.4454 | 25 | 0 | 25 |
 
-Why 0.35 and not 0.33: sigma 0.33 keeps the earlier model's log-loss, but it makes three more calls than the earlier model, all in losses by 6 or more. The safety rule allows extra calls only when each is a loss by 6 or more and the reason for keeping them is stated. The stated reason for not keeping them is that a fan can only trust a call that the earlier model already makes, and sigma 0.35 makes exactly those 24 calls. The price is 0.0026 of mean log-loss against sigma 0.33.
+Why 0.35 and not 0.33: sigma 0.33 keeps the earlier model's log-loss, but it makes three more calls than the earlier model, all in losses by 6 or more. The safety check as coded allows no call beyond the earlier model's count, so sigma 0.33 fails it. The Bead (radiosilence-0kr.6) would also allow such extra calls with a stated reason; the code does not, and sigma 0.35 needs no such allowance. The reason for preferring the earlier count is that a fan can only trust a call that the earlier model already makes, and sigma 0.35 makes exactly those 24 calls. The price is 0.0026 of mean log-loss against sigma 0.33.
 
-Why 0.35 and not a higher sigma: from 0.35 to 0.40 at spread weight 1.0 every point makes the same 24 calls with no close game, and mean log-loss rises as sigma grows. 0.35 is the lowest-loss point on that plateau.
+Why 0.35 and not a higher sigma: from 0.35 to 0.40 at spread weight 1.0 every point makes the same 24 calls with none in a game decided by 5 points or fewer, and mean log-loss rises as sigma grows. 0.35 is the lowest-loss point on that plateau.
 
-The sigma edge: sigma 0.31 is the nearest value that calls a close game, and 0.32 to 0.34 are safe but make more calls than the earlier model. The choice is therefore sensitive to where the plateau starts, which the limits below return to.
+The sigma edge: sigma 0.31 is the nearest value that makes a call in a game decided by 5 points or fewer, and 0.32 to 0.34 make no such call but more calls than the earlier model. The choice is therefore sensitive to where the plateau starts, which the limits below return to.
 
 ## Stay away check against the shipped line
 
@@ -61,7 +61,7 @@ The check replays No blowout losses as shipped: the opponent's chance at or abov
 
 ## Split-half check
 
-The fit run on the first 41 games by date picks sigma 0.36 and spread weight 0.0, the same as the unconstrained first-half fit, because the first half passes the safety check. Applied to the last 42 games, those first-half constants make 18 Stay away calls to the earlier model's 17, with 17 in both and 1 new only. That extra call is at 2026-02-27, a home loss to Sacramento by 9 points. It is a loss by 6 or more, so the safety rule allows it, but it breaks the "no more calls than the earlier model" count on that half.
+The fit on the first 41 games by date picks sigma 0.36 and spread weight 0.0, the lowest-loss grid point on those games, and that point passes the safety check on them. Applied to the last 42 games, those first-half constants make 18 Stay away calls to the earlier model's 17, with 17 in both and 1 new only. That extra call is at 2026-02-27, a home loss to Sacramento by 9 points. It is a loss by 6 or more, so it makes no call in a game decided by 5 points or fewer, but it is one call more than the earlier model's count on that half, which the safety check would not allow.
 
 The shipped constants, sigma 0.35 and spread weight 1.0, do better on each half:
 
@@ -75,8 +75,8 @@ The spread weight is the unstable constant. The first half picks 0.0 and the ful
 ## Limits
 
 - The safety check and the fit read the same 83 games, so a clean result here cannot show the constants will hold on another season. The split-half check is the only out-of-sample evidence, and it does not settle the spread weight.
-- The earlier constants made two close-game calls in this same season. A different season can still produce a close-game call with these constants, and the replay script will show it when run on that season.
-- Sigma is near an edge. Sigma 0.31 calls a close game, and 0.32 to 0.34 call more games than the earlier model. Sigma 0.35 is the lowest-loss point with no extra call on this season, not a point with a wide margin on both sides.
+- The earlier constants made two calls in games decided by 5 points or fewer in this same season. A different season can still produce such a call with these constants, and the replay script will show it when run on that season.
+- Sigma is near an edge. Sigma 0.31 makes a call in a game decided by 5 points or fewer, and 0.32 to 0.34 make more calls than the earlier model. Sigma 0.35 is the lowest-loss point with no extra call on this season, not a point with a wide margin on both sides.
 - ESPN's closing lines stand in for the Pre-Game Line that The Odds API will supply. They are not the lines at tip-off.
 - The fit reads ESPN's score and clock for each game. That is a fact the Bead allows, but it is still ESPN data, and the Boss may want to decide whether the iOS copy keeps training on it.
 - One season of one team, with 26 wins, tests the model mostly on blowouts.

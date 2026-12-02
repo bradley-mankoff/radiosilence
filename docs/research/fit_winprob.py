@@ -6,10 +6,10 @@ The cache folder holds one ESPN summary JSON per finished Mavericks game, named 
 The fit reads each game's score, clock, Pre-Game Line and final result, and never ESPN's winprobability array,
 because ESPN's terms bar collecting its win-probability numbers. A grid search scores each scored play by the chance
 the model gave the team that won, then keeps the sigma and spread weight with the lowest mean log-loss among the
-grid points that pass the safety check: no Stay away call in a game decided by CLOSE_MARGIN points or fewer, and no
-more Stay away calls than the earlier model makes on the same games. The safety check reads the same games the fit
-reads, so passing it on this season says nothing about another season; the split-half check is the only out-of-sample
-evidence.
+grid points that pass the safety check: no Stay away call in a game decided by FINAL_MARGIN_LIMIT points or fewer,
+and no more Stay away calls than the earlier model makes on the same games. The safety check reads the same games
+the fit reads, so passing it on this season says nothing about another season; the split-half check is the only
+out-of-sample evidence.
 
 The check replays the shipped No blowout losses rule: the opponent's chance at or above the shipped line, at any
 play from the Judge from moment to the Freeze at moment. It runs the earlier model (docs/research/own_model.py, with
@@ -33,7 +33,7 @@ from winprob import SIGMA, SPREAD_WEIGHT, home_win_chance  # noqa: E402
 SIGMAS = [round(0.20 + 0.01 * step, 2) for step in range(31)]  # 0.20 to 0.50
 SPREAD_WEIGHTS = [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5]
 STAY_AWAY_LINE = BLOW.sliders[0].default / 100  # the Stay away line No blowout losses ships with, 0.98
-CLOSE_MARGIN = 5  # a game decided by this many points or fewer must never read Stay away, won or lost
+FINAL_MARGIN_LIMIT = 5  # a game decided by this many points or fewer must never read Stay away, won or lost
 TEAM = "DAL"
 # The earlier model's deployment parameters: docs/research/own_model.py's sigma, spread weight and possession.
 EARLIER_SIGMA, EARLIER_WEIGHT, EARLIER_POSSESSION = 0.33, 1.0, 0.5
@@ -92,14 +92,14 @@ def log_loss(plays, sigma, spread_weight):
     return total / len(plays)
 
 
-def keeps_close_games_out(summaries, sigma, spread_weight):
-    """Whether the constants make no Stay away call in a game decided by CLOSE_MARGIN points or fewer, and no more
-    Stay away calls than the earlier model makes on the same games."""
+def passes_safety_check(summaries, sigma, spread_weight):
+    """Whether the constants pass the Stay away safety check: no Stay away call in a game decided by
+    FINAL_MARGIN_LIMIT points or fewer, and no more Stay away calls than the earlier model makes on the same games."""
     new_calls = earlier_calls = 0
     for summary in summaries:
         new, earlier = first_stay_away_moments(summary, sigma, spread_weight)
         if new is not None:
-            if abs(final_margin(summary)) <= CLOSE_MARGIN:
+            if abs(final_margin(summary)) <= FINAL_MARGIN_LIMIT:
                 return False
             new_calls += 1
         if earlier is not None:
@@ -109,14 +109,14 @@ def keeps_close_games_out(summaries, sigma, spread_weight):
 
 def fit(summaries):
     """The grid point with the lowest mean log-loss over every scored play of the finished games in `summaries`,
-    among the grid points that pass keeps_close_games_out."""
+    among the grid points that pass passes_safety_check."""
     plays = [play for summary in summaries for play in scored_plays(summary)]
     by_loss = sorted((log_loss(plays, sigma, weight), sigma, weight)
                      for sigma in SIGMAS for weight in SPREAD_WEIGHTS)
     for loss, sigma, spread_weight in by_loss:
-        if keeps_close_games_out(summaries, sigma, spread_weight):
+        if passes_safety_check(summaries, sigma, spread_weight):
             return Fit(sigma, spread_weight, loss, len(summaries), len(plays))
-    raise ValueError("no grid constants keep Stay away calls out of close games")
+    raise ValueError("no grid constants pass the Stay away safety check")
 
 
 def opponent_chance(home_chance, team_is_home):

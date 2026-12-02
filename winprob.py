@@ -15,7 +15,7 @@ favored by 4.5, and None means no line was captured before tip-off, which counts
 
 import math
 
-SIGMA = 0.35  # points of noise per square root of a second left, fitted on game outcomes and checked for Stay away calls
+SIGMA = 0.35  # points of noise per square root of a second left, fitted on game outcomes and the Stay away check
 SPREAD_WEIGHT = 1.0  # how far the Pre-Game Line's expected margin carries into the game, fitted on game outcomes
 REGULATION = 2880  # seconds in regulation, the scale the Pre-Game Line's drift is measured against
 

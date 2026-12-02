@@ -46,8 +46,8 @@ HOME_TRAILS_AND_LOSES = game(98, 110, [
 THREE_GAMES = [HOME_LEADS_AND_WINS, HOME_TRAILS_AND_LOSES, game(100, 99, [
     play("5", 1, "11:00", 2, 0), play("6", 2, "5:00", 50, 40), play("7", 3, "1:00", 80, 79)])]
 
-# Dallas trails by 15 with 8:00 left in the 4th and loses by 5. The constants shipped before the safety check
-# call Stay away at 8:00, inside the Judging window, while the opponent's chance is 99.3%.
+# Dallas trails by 15 with 8:00 left in the 4th and loses by 5. Sigma 0.28, the constants shipped before the
+# safety check, calls Stay away at 8:00, inside the Judging window, while the opponent's chance is 99.3%.
 LOST_BY_FIVE = game(90, 95, [
     play("8", 4, "8:00", 80, 95),
     play("9", 4, "5:00", 85, 95),
