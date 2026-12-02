@@ -630,8 +630,11 @@ def card(row, picks):
         dot = '<span class="dot none" aria-hidden="true"></span>'
         under = preview_words(preview) if preview else (row["detail"] or "")
         line = f"<small>{escape(under)}</small>" if under else ""
+    # The Pre-Game Line stays under the name before and after tip-off, beside the Verdict when there is one.
+    pregame = row.get("pre_game_line")
+    pregame_line = f"<small>Pre-Game Line<br>{escape(pregame)}</small>" if pregame else ""
     return f"""<article class="card" data-team="{team}">
-<details><summary>{dot}{badge}<span class="t">{team}{line}</span></summary>
+<details><summary>{dot}{badge}<span class="t">{team}{line}{pregame_line}</span></summary>
 <div class="rules">{rules_panel(picks.fan, following)}</div></details>
 <div class="actions">{watch}
 {highlights_button(row.get("highlights"))}</div>

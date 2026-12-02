@@ -54,3 +54,7 @@ The server reads the `RADIOSILENCE_DATA_SOURCE` environment variable, which defa
 `free-mix` to name the $0 mix (balldontlie's free tier for live score and clock plus The Odds API's free
 tier for the pre-game line). That backend has not landed yet, so a server set to `free-mix` says so plainly
 and shows no Verdicts, rather than quietly reading ESPN.
+
+Every copy reads each team's Pre-Game Line from The Odds API, so set `RADIOSILENCE_ODDS_API_KEY` to your own
+free key. A copy without a key shows no line and asks The Odds API for nothing; the rest of the card still
+shows its Verdict.
