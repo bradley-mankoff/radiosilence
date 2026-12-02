@@ -608,8 +608,9 @@ def highlights_button(button):
 
 
 def card(row, picks):
-    """One followed team's card: a dot carrying the Verdict, its name, the rules applied to it, the button
-    that opens its catch-up screen whatever the Verdict, and its highlights button.
+    """One followed team's card: a dot carrying the Verdict, its name (none when its logo names the team), the
+    Pre-Game Line under that, the rules applied to it, the button that opens its catch-up screen whatever the
+    Verdict, and its highlights button.
 
     `picks` carries the fan's team picks, so Back from the catch-up screen returns to them all, and the
     tracked players on this row, whose checks the combined rules panel lists beside the Presets.
@@ -618,7 +619,9 @@ def card(row, picks):
     following = [followed for followed in picks.following
                  if judging.team_key(followed.player.team) == judging.team_key(row["team"])]
     logo = row.get("logo")
-    badge = f'<img class="logo" src="{escape(logo)}" alt="">' if logo else ""
+    # The logo names the team for a screen reader, so a card with one shows no name as text; without one, it stays.
+    badge = f'<img class="logo" src="{escape(logo)}" alt="{team}">' if logo else ""
+    name = "" if logo else team
     watch = (f'<a class="watching" href="'
              f'{escape(page_href(picks, catchup_team=row["team"]))}">'
              f'I\'m watching</a>')
@@ -632,8 +635,11 @@ def card(row, picks):
         dot = '<span class="dot none" aria-hidden="true"></span>'
         under = preview_words(preview) if preview else (row["detail"] or "")
         line = f"<small>{escape(under)}</small>" if under else ""
+    # The Pre-Game Line stays under the name before and after tip-off, beside the Verdict when there is one.
+    pregame = row.get("pre_game_line")
+    pregame_line = f"<small>Pre-Game Line: {escape(pregame)}</small>" if pregame else ""
     return f"""<article class="card" data-team="{team}">
-<details><summary>{dot}{badge}<span class="t">{team}{line}</span></summary>
+<details><summary>{dot}{badge}<span class="t">{name}{line}{pregame_line}</span></summary>
 <div class="rules">{rules_panel(picks.fan, following)}</div></details>
 <div class="actions">{watch}
 {highlights_button(row.get("highlights"))}</div>

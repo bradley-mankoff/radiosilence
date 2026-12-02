@@ -27,8 +27,13 @@ DETAILS = {words: detail for words, detail in VERDICTS.values()}
 TEAM_ALIASES = {"NYK": "NY", "GSW": "GS", "SAS": "SA", "NOP": "NO", "UTA": "UTAH", "WAS": "WSH"}
 
 
+def instant(text):
+    """An ESPN or The Odds API timestamp in UTC, as a datetime in this Mac's time zone."""
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone()
+
+
 def start_time(event):
-    return datetime.fromisoformat(event["date"].replace("Z", "+00:00")).astimezone()
+    return instant(event["date"])
 
 
 def state(event):
@@ -257,18 +262,29 @@ def unknown_row(name):
     return row(name, detail=f"ESPN doesn't list an NBA team called {name}.")
 
 
+def next_event(schedule, abbreviation):
+    """The team's first unstarted game in `schedule`, as ESPN's event, or None."""
+    for event in schedule["events"]:
+        if state(event) == "pre" and competitor(event, abbreviation) is not None:
+            return event
+    return None
+
+
+def preview_of(event, today, abbreviation):
+    """The Next-game preview for the team's unstarted game `event`, on the Game day `today`, naming the opponent
+    by its abbreviation as the setup chips do."""
+    ours = competitor(event, abbreviation)
+    start = start_time(event)
+    day = "Today" if start.date() == today else f"{start:%a, %b} {start.day}"
+    opponent = next(side for side in event["competitions"][0]["competitors"] if side is not ours)
+    return {"day": day, "time": f"{start:%-I:%M %p}", "opponent": opponent["team"]["abbreviation"],
+            "home": ours["homeAway"] == "home"}
+
+
 def next_game(schedule, today, abbreviation):
     """Return the Next-game preview for `abbreviation`'s team: its first unstarted game, or None."""
-    for event in schedule["events"]:
-        ours = competitor(event, abbreviation)
-        if state(event) != "pre" or ours is None:
-            continue
-        start = start_time(event)
-        day = "Today" if start.date() == today else f"{start:%a, %b} {start.day}"
-        opponent = next(side for side in event["competitions"][0]["competitors"] if side is not ours)
-        return {"day": day, "time": f"{start:%-I:%M %p}", "opponent": opponent["team"]["displayName"],
-                "home": ours["homeAway"] == "home"}
-    return None
+    event = next_event(schedule, abbreviation)
+    return None if event is None else preview_of(event, today, abbreviation)
 
 
 def judge_team(name, abbreviation, today, today_games, get, fan, highlights=None):

@@ -6,7 +6,7 @@ import struct
 import time
 import unittest
 import urllib.error
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
@@ -18,6 +18,7 @@ time.tzset()
 
 import highlights
 import players
+import pre_game_line
 from app import CACHE_SECONDS, Cached, DATA_SOURCE, HTML_TYPE, JSON_TYPE, data_source, respond
 from catchup import LINE, catch_up
 from judging import ESPN, espn_logos, judge, start_time
@@ -69,10 +70,12 @@ WAITING = {"label": "No highlights yet", "link": None}
 
 
 def side(home_or_away, team, score="0"):
-    """One competitor in an ESPN event; team is an (abbreviation, display name) pair."""
+    """One competitor in an ESPN event; team is an (abbreviation, display name) pair. ESPN's nickname is the
+    display name's last word, which every team these tests name has. The competitor carries shortDisplayName,
+    as ESPN's schedule does, and no name field: a schedule's team has none."""
     abbreviation, name = team
     return {"homeAway": home_or_away, "score": score,
-            "team": {"abbreviation": abbreviation, "displayName": name}}
+            "team": {"abbreviation": abbreviation, "displayName": name, "shortDisplayName": name.split()[-1]}}
 
 
 def event(event_id, start, state, home, away):
@@ -538,9 +541,9 @@ class JudgingTest(unittest.TestCase):
             "LAL": {"team": "LAL", "verdict": "Watch", "detail": "Still a game.", "next_game": None},
             "DEN": {"team": "DEN", "verdict": "Stay away", "detail": "This one looks out of reach.", "next_game": None},
             "DAL": {"team": "DAL", "verdict": None, "detail": None,
-                    "next_game": {"day": "Today", "time": "7:30 PM", "opponent": "Houston Rockets", "home": True}},
+                    "next_game": {"day": "Today", "time": "7:30 PM", "opponent": "HOU", "home": True}},
             "SA": {"team": "SA", "verdict": None, "detail": None,
-                    "next_game": {"day": "Sat, Oct 24", "time": "7:00 PM", "opponent": "Oklahoma City Thunder",
+                    "next_game": {"day": "Sat, Oct 24", "time": "7:00 PM", "opponent": "OKC",
                                   "home": True}},
         })
 
@@ -555,7 +558,7 @@ class JudgingTest(unittest.TestCase):
             event("e6", "2026-10-27T23:00Z", "pre", (OKC, "0"), (BOS, "0")),
         ]}
         row = row_for("BOS", responses, day=date(2026, 10, 24))
-        self.assertEqual(row["next_game"], {"day": "Tue, Oct 27", "time": "6:00 PM", "opponent": "Oklahoma City Thunder",
+        self.assertEqual(row["next_game"], {"day": "Tue, Oct 27", "time": "6:00 PM", "opponent": "OKC",
                                             "home": False})
 
     def test_a_team_named_by_a_short_name_espn_does_not_use_gets_its_verdict(self):
@@ -572,7 +575,7 @@ class JudgingTest(unittest.TestCase):
         game = event("e8", "2026-10-25T00:00Z", "pre", (NY, "0"), (BOS, "0"))
         responses = {SCOREBOARD: {"events": []}, f"{ESPN}/teams/ny/schedule": schedule(NY, [game])}
         self.assertEqual(row_for("NYK", responses)["next_game"],
-                         {"day": "Sat, Oct 24", "time": "7:00 PM", "opponent": "Boston Celtics", "home": True})
+                         {"day": "Sat, Oct 24", "time": "7:00 PM", "opponent": "BOS", "home": True})
 
     def test_a_team_espn_does_not_know_gets_a_row_that_says_so(self):
         rows = judge(["XYZ"], GAME_DAY, espn({SCOREBOARD: {"events": []}}))
@@ -830,7 +833,7 @@ class RowsResponseTest(unittest.TestCase):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
         self.assertEqual(set(rows["BOS"]), set(rows["IND"]))
         self.assertEqual(set(rows["BOS"]), {"team", "verdict", "detail", "next_game", "highlights",
-                                              "logo"})
+                                              "logo", "pre_game_line"})
         self.assertEqual(rows["BOS"]["highlights"], WAITING)
 
     def test_names_espn_does_not_know_do_not_blank_the_other_rows(self):
@@ -879,7 +882,7 @@ class RowsResponseTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"][0],
                          {"team": "BOS", "verdict": None,
                           "detail": "Pick a Preset to judge this game.", "next_game": None,
-                          "highlights": WAITING, "logo": logo_for("BOS")})
+                          "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None})
 
     def test_an_unreachable_espn_is_an_error_not_a_verdict(self):
         def offline(url):
@@ -1407,10 +1410,10 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
-             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL")},
+             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
             {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
-             "highlights": WAITING, "logo": logo_for("BOS")},
+             "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None},
         ])
 
     def test_each_teams_row_is_judged_by_the_checks_on_its_own_players(self):
@@ -1442,7 +1445,7 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
-             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL")},
+             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
         ])
 
     def test_a_watch_row_does_not_say_whether_the_team_or_a_player_earned_it(self):
@@ -1465,7 +1468,7 @@ class TrackedPlayerTest(unittest.TestCase):
         row = json.loads(body)["rows"][0]
         self.assertEqual(row["team"], "DAL")
         self.assertEqual(row["next_game"], {"day": "Today", "time": "7:30 PM",
-                                             "opponent": "Houston Rockets", "home": True})
+                                             "opponent": "HOU", "home": True})
 
     def test_a_row_with_a_tracked_player_sends_no_score_clock_quarter_percentage_or_tip_off(self):
         game = tracked_game(points=22, minutes=20)
@@ -1756,8 +1759,8 @@ def card_rules(card):
 class PageServing(unittest.TestCase):
     """The page seam: the page respond serves for a path on the test's Game day."""
 
-    def page(self, path="/", get=None, reels=None):
-        status, content_type, body = respond(path, NOW, get or espn(night()), reels)
+    def page(self, path="/", get=None, reels=None, pre_game_lines=None):
+        status, content_type, body = respond(path, NOW, get or espn(night()), reels, pre_game_lines)
         self.assertEqual(status, 200)
         self.assertEqual(content_type, HTML_TYPE)
         return body.decode()
@@ -1861,9 +1864,17 @@ class PageTest(PageServing):
     def test_a_too_early_card_has_a_yellow_dot_and_no_verdict_word(self):
         self.assert_dot("IND", "Too early to call", "early", "#e3b341")
 
-    def test_a_team_card_shows_the_teams_logo_beside_its_initials(self):
+    def test_a_team_card_with_a_logo_names_its_team_by_the_logo(self):
         card = cards(self.page("/?teams=DAL&presets=blow"))["DAL"]
-        self.assertIn(f'<img class="logo" src="{logo_for("DAL")}" alt="">', card)
+        self.assertIn(f'<img class="logo" src="{logo_for("DAL")}" alt="DAL">', card)
+
+    def test_a_team_card_with_a_logo_shows_no_team_name_as_text(self):
+        card = cards(self.page("/?teams=DAL"))["DAL"]
+        self.assertEqual(summary_text(card), "Today, 7:30 PM vs HOU")
+
+    def test_a_team_card_without_a_logo_keeps_its_name_as_text(self):
+        card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
+        self.assertTrue(summary_text(card).startswith("XYZ"))
 
     def test_a_card_for_a_team_espn_does_not_list_shows_no_badge(self):
         card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
@@ -1871,7 +1882,7 @@ class PageTest(PageServing):
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
-        self.assertIn("Today, 7:30 PM vs Houston Rockets", summary_text(card))
+        self.assertIn("Today, 7:30 PM vs HOU", summary_text(card))
 
     def test_tapping_a_card_outside_its_buttons_opens_the_rule_applied_to_it(self):
         card = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
@@ -2704,7 +2715,7 @@ class PlayerSetupTest(PageServing):
         team_won["header"]["competitions"][0]["competitors"][1]["score"] = "100"
         player_won = tracked_game(points=22, minutes=20, state="post")
         self.assertEqual(shown(team_won), shown(player_won))
-        self.assertEqual(shown(team_won)[0], "DAL")
+        self.assertEqual(shown(team_won)[0], "")  # the logo names DAL, so the card shows no text beside the dot
 
     def test_one_row_for_a_team_and_its_tracked_player(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
@@ -2792,7 +2803,7 @@ class PlayerSetupTest(PageServing):
                                get=espn(responses)))["DAL"]
         dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
         self.assertEqual(dot["class"], "dot none")
-        self.assertEqual(summary_text(card), "DAL")
+        self.assertEqual(summary_text(card), "")  # the logo names DAL; no note, no preview
 
 
 @unittest.skipUnless(os.path.exists(f"{SEASON_CACHE}/schedule.json"),
@@ -3010,6 +3021,185 @@ class CachingTest(unittest.TestCase):
         now[0] = 24 * 60 * 60
         respond("/players", NOW, cache)
         self.assertEqual(fake.count(DAL_ROSTER), 2)
+
+
+# The Pre-Game Line tests use the Game day's game in Dallas against Houston, tipping off at 7:30 PM Dallas
+# time. ESPN writes the tip-off as 00:30Z and The Odds API as 00:30:00Z, the same instant.
+LINE_KEY = "test-odds-key"
+ODDS_URL = f"https://api.the-odds-api.com/v4/sports/basketball_nba/odds/?apiKey={LINE_KEY}&regions=us&markets=spreads"
+DALLAS, HOUSTON, DENVER = "Dallas Mavericks", "Houston Rockets", "Denver Nuggets"
+DAL_TIP_OFF_ESPN = "2026-10-24T00:30Z"
+DAL_TIP_OFF_ODDS = "2026-10-24T00:30:00Z"
+BEFORE_TIP_OFF = datetime(2026, 10, 23, 18, 0).astimezone()  # 6:00 PM: when a line is fetched
+IN_PROGRESS = datetime(2026, 10, 23, 20, 0).astimezone()  # 8:00 PM: the game 30 minutes in
+LATER = datetime(2026, 10, 23, 23, 30).astimezone()  # 11:30 PM: more than four hours on, so due again
+
+
+def dallas_game(state):
+    """Saved ESPN responses for Dallas hosting Houston on the Game day, in the game state given."""
+    game = event("dal", DAL_TIP_OFF_ESPN, state, (DAL, "0"), (HOU, "0"))
+    return {SCOREBOARD: {"events": [game]}, f"{ESPN}/teams/dal/schedule": {"events": [game]},
+            f"{ESPN}/summary?event=dal": summary(DAL, HOU, [(2, "10:00", 0.5)], state=state)}
+
+
+def odds_game(home, home_point, away, commence=DAL_TIP_OFF_ODDS):
+    """The Odds API's listing for one game: the home side's spread, and the away side the opposite."""
+    return {"home_team": home, "away_team": away, "commence_time": commence, "bookmakers": [
+        {"key": "book", "markets": [{"key": "spreads", "outcomes": [
+            {"name": home, "point": home_point}, {"name": away, "point": -home_point}]}]}]}
+
+
+def dallas_responses(state, listing):
+    """Saved ESPN responses for the Dallas game plus The Odds API's `listing` at the request's key."""
+    return {TEAM_LIST: ESPN_TEAM_LIST, **dallas_game(state), ODDS_URL: listing}
+
+
+def clippers_responses(listing):
+    """Saved ESPN responses for the LA Clippers hosting Denver on the Game day, before tip-off, plus The Odds
+    API's `listing` at the request's key."""
+    game = event("lac", DAL_TIP_OFF_ESPN, "pre", (LAC, "0"), (DEN, "0"))
+    return {TEAM_LIST: ESPN_TEAM_LIST, SCOREBOARD: {"events": []},
+            f"{ESPN}/teams/lac/schedule": {"events": [game]}, ODDS_URL: listing}
+
+
+class PreGameLineTest(unittest.TestCase):
+    def dal_row(self, now, get, pre_game_lines):
+        status, content_type, body = respond("/rows?teams=DAL&presets=blow", now, get, pre_game_lines=pre_game_lines)
+        self.assertEqual(status, 200)
+        return json.loads(body)["rows"][0]
+
+    def before_tip_off_row(self, listing):
+        """Dallas's row at BEFORE_TIP_OFF, with The Odds API answering `listing`."""
+        get = Counting(dallas_responses("pre", listing))
+        return self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+
+    def test_a_team_before_tip_off_shows_the_favorite_in_words(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "DAL -4.5")
+
+    def test_the_line_names_the_favorite_even_when_it_is_the_other_team(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, 2.5, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "HOU -2.5")
+
+    def test_a_zero_line_reads_even(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, 0, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "Even")
+
+    def test_a_started_game_keeps_its_line_beside_its_verdict(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        pre_game_lines = pre_game_line.PreGameLines(LINE_KEY, get)
+        self.dal_row(BEFORE_TIP_OFF, get, pre_game_lines)
+        get.responses.update(dallas_game("in"))
+        row = self.dal_row(IN_PROGRESS, get, pre_game_lines)
+        self.assertIsNotNone(row["verdict"])
+        self.assertEqual(row["pre_game_line"], "DAL -4.5")
+
+    def test_a_line_fetched_after_tip_off_never_reaches_a_row(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        pre_game_lines = pre_game_line.PreGameLines(LINE_KEY, get)
+        self.dal_row(BEFORE_TIP_OFF, get, pre_game_lines)
+        get.responses.update(dallas_game("in"))
+        get.responses[ODDS_URL] = [odds_game(DALLAS, 2.5, HOUSTON)]
+        row = self.dal_row(LATER, get, pre_game_lines)
+        self.assertEqual(get.count(ODDS_URL), 2)  # the line was asked for again, after tip-off
+        self.assertEqual(row["pre_game_line"], "DAL -4.5")
+
+    def test_a_game_with_no_line_taken_before_tip_off_shows_none(self):
+        get = Counting(dallas_responses("in", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        row = self.dal_row(IN_PROGRESS, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        self.assertIsNone(row["pre_game_line"])
+        self.assertIsNotNone(row["verdict"])
+
+    def test_espns_own_line_is_never_used_even_when_espn_lists_one(self):
+        responses = dallas_responses("pre", [])
+        responses[SCOREBOARD]["events"][0]["competitions"][0]["odds"] = [{"details": "DAL -4.5", "spread": -4.5}]
+        get = Counting(responses)
+        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        self.assertIsNone(row["pre_game_line"])
+
+    def test_a_line_for_the_same_teams_on_another_day_is_not_this_game_s(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, HOUSTON, "2026-10-25T00:30:00Z")])
+        self.assertIsNone(row["pre_game_line"])
+
+    def test_a_line_for_another_opponent_at_the_same_time_is_not_this_game_s(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, DENVER)])
+        self.assertIsNone(row["pre_game_line"])
+
+    def test_a_copy_without_an_odds_key_shows_no_line(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines("", get))
+        self.assertIsNone(row["pre_game_line"])
+
+    def test_a_copy_without_an_odds_key_never_asks_the_odds_api(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines("", get))
+        self.assertEqual([url for url in get.asked if url.startswith("https://api.the-odds-api.com/")], [])
+
+    def test_an_unreachable_odds_api_shows_no_line_and_the_rest_of_the_row_still_shows(self):
+        get = unreachable_for(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]), ODDS_URL)
+        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        self.assertIsNone(row["pre_game_line"])
+        self.assertIsNotNone(row["next_game"])
+
+    def test_the_odds_api_is_asked_at_most_every_four_hours(self):
+        # A day of page refreshes runs past midnight, so the next Game day's scoreboards are saved too.
+        responses = {**dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]),
+                     f"{ESPN}/scoreboard?dates=20261024": {"events": []},
+                     f"{ESPN}/scoreboard?dates=20261025": {"events": []}}
+        get = Counting(responses)
+        pre_game_lines = pre_game_line.PreGameLines(LINE_KEY, get)
+        for minutes in range(0, 24 * 60, 30):  # a page refresh every half hour across one day
+            self.dal_row(BEFORE_TIP_OFF + timedelta(minutes=minutes), get, pre_game_lines)
+        self.assertEqual(get.count(ODDS_URL), 6)
+
+    def test_a_card_shows_the_pre_game_line_under_its_label(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        status, content_type, body = respond("/?teams=DAL&presets=blow", BEFORE_TIP_OFF, get,
+                                             pre_game_lines=pre_game_line.PreGameLines(LINE_KEY, get))
+        card = cards(body.decode())["DAL"]
+        self.assertIn("<small>Pre-Game Line: DAL -4.5</small>", card)
+
+    def test_a_card_shows_even_for_a_zero_line(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, 0, HOUSTON)]))
+        status, content_type, body = respond("/?teams=DAL&presets=blow", BEFORE_TIP_OFF, get,
+                                             pre_game_lines=pre_game_line.PreGameLines(LINE_KEY, get))
+        card = cards(body.decode())["DAL"]
+        self.assertIn("<small>Pre-Game Line: Even</small>", card)
+
+    def test_a_card_keeps_the_pre_game_line_beside_its_verdict_after_tip_off(self):
+        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
+        pre_game_lines = pre_game_line.PreGameLines(LINE_KEY, get)
+        respond("/?teams=DAL&presets=blow", BEFORE_TIP_OFF, get, pre_game_lines=pre_game_lines)
+        get.responses.update(dallas_game("in"))
+        status, content_type, body = respond("/?teams=DAL&presets=blow", IN_PROGRESS, get,
+                                             pre_game_lines=pre_game_lines)
+        card = cards(body.decode())["DAL"]
+        self.assertNotIn('class="dot none"', card)
+        self.assertIn("<small>Pre-Game Line: DAL -4.5</small>", card)
+
+    def test_a_team_the_two_services_name_differently_shows_its_line(self):
+        get = Counting(clippers_responses([odds_game("Los Angeles Clippers", -3.5, DENVER)]))
+        status, content_type, body = respond("/rows?teams=LAC&presets=blow", BEFORE_TIP_OFF, get,
+                                             pre_game_lines=pre_game_line.PreGameLines(LINE_KEY, get))
+        self.assertEqual(json.loads(body)["rows"][0]["pre_game_line"], "LAC -3.5")
+
+    def test_a_game_listed_with_another_on_the_same_night_still_shows_its_line(self):
+        row = self.before_tip_off_row([odds_game("Los Angeles Clippers", -3.5, DENVER),
+                                       odds_game(DALLAS, -4.5, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "DAL -4.5")
+
+    def test_a_whole_number_line_drops_the_decimal_point(self):
+        row = self.before_tip_off_row([odds_game(DALLAS, -4, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "DAL -4")
+
+    def test_an_odds_answer_that_is_not_a_list_of_games_shows_no_line_and_no_error(self):
+        row = self.before_tip_off_row({"message": "Usage quota reached"})
+        self.assertIsNone(row["pre_game_line"])
+        self.assertIsNotNone(row["next_game"])
+
+    def test_a_listed_game_missing_a_field_is_skipped_and_the_others_still_show(self):
+        row = self.before_tip_off_row([{"home_team": DALLAS, "away_team": HOUSTON}, odds_game(DALLAS, -4.5, HOUSTON)])
+        self.assertEqual(row["pre_game_line"], "DAL -4.5")
 
 
 if __name__ == "__main__":
