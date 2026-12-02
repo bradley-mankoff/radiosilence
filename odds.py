@@ -47,8 +47,9 @@ def line_of(bookmakers, teams):
 
 def named(team, odds_name):
     """Whether ESPN's `team` is the team The Odds API calls `odds_name`: its display name, or the name ending
-    in its nickname, so "LA Clippers" and "Los Angeles Clippers" both match."""
-    return odds_name == team["displayName"] or odds_name.endswith(" " + team["name"])
+    in its nickname, so "LA Clippers" and "Los Angeles Clippers" both match. The nickname is shortDisplayName,
+    which ESPN's schedule carries; its team has no name field."""
+    return odds_name == team["displayName"] or odds_name.endswith(" " + team["shortDisplayName"])
 
 
 def sides(event):
@@ -61,7 +62,7 @@ def line_words(taken, event):
     if taken.favorite is None:
         return EVEN
     favorite = next(team for team in sides(event) if named(team, taken.favorite))
-    return f"{favorite['name']} favored by {taken.margin:g}"
+    return f"{favorite['shortDisplayName']} favored by {taken.margin:g}"
 
 
 class PreGameLines:
@@ -86,14 +87,18 @@ class PreGameLines:
                 listing = self.get(request_url(self.key))
             except UNREACHABLE:  # no line this time; the page shows its Verdict without one
                 return
+            if not isinstance(listing, list):  # an error answer, such as {"message": ...}, lists no games
+                return
             for game in listing:
-                tip_off = instant(game["commence_time"])
-                if now >= tip_off:
+                try:
+                    tip_off = instant(game["commence_time"])
+                    teams = (game["home_team"], game["away_team"])
+                    line = line_of(game.get("bookmakers", []), teams)
+                except (AttributeError, KeyError, TypeError, ValueError):  # skip a garbled game, not the rest
                     continue
-                teams = (game["home_team"], game["away_team"])
-                line = line_of(game.get("bookmakers", []), teams)
-                if line is not None:
-                    self.taken[(tip_off.date(), frozenset(teams))] = Taken(tip_off.date(), teams, *line)
+                if now >= tip_off or line is None:
+                    continue
+                self.taken[(tip_off.date(), frozenset(teams))] = Taken(tip_off.date(), teams, *line)
 
     def words(self, event):
         """The Pre-Game Line in words for ESPN's `event`, or None when no line was kept for its game."""

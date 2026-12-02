@@ -71,10 +71,11 @@ WAITING = {"label": "No highlights yet", "link": None}
 
 def side(home_or_away, team, score="0"):
     """One competitor in an ESPN event; team is an (abbreviation, display name) pair. ESPN's nickname is the
-    display name's last word, which every team these tests name has."""
+    display name's last word, which every team these tests name has. The competitor carries shortDisplayName,
+    as ESPN's schedule does, and no name field: a schedule's team has none."""
     abbreviation, name = team
     return {"homeAway": home_or_away, "score": score,
-            "team": {"abbreviation": abbreviation, "displayName": name, "name": name.split()[-1]}}
+            "team": {"abbreviation": abbreviation, "displayName": name, "shortDisplayName": name.split()[-1]}}
 
 
 def event(event_id, start, state, home, away):
@@ -3013,6 +3014,14 @@ def dallas_responses(state, listing):
     return {TEAM_LIST: ESPN_TEAM_LIST, **dallas_game(state), ODDS_URL: listing}
 
 
+def clippers_responses(listing):
+    """Saved ESPN responses for the LA Clippers hosting Denver on the Game day, before tip-off, plus The Odds
+    API's `listing` at the request's key."""
+    game = event("lac", DAL_TIP_OFF_ESPN, "pre", (LAC, "0"), (DEN, "0"))
+    return {TEAM_LIST: ESPN_TEAM_LIST, SCOREBOARD: {"events": []},
+            f"{ESPN}/teams/lac/schedule": {"events": [game]}, ODDS_URL: listing}
+
+
 class PreGameLineTest(unittest.TestCase):
     def dal_row(self, now, get, lines):
         status, content_type, body = respond("/rows?teams=DAL&presets=blow", now, get, lines=lines)
@@ -3115,6 +3124,30 @@ class PreGameLineTest(unittest.TestCase):
         card = cards(body.decode())["DAL"]
         self.assertNotIn('class="dot none"', card)
         self.assertIn("<small>Pre-Game Line<br>Mavericks favored by 4.5</small>", card)
+
+    def test_a_team_the_two_services_name_differently_shows_its_line(self):
+        get = Counting(clippers_responses([odds_game("Los Angeles Clippers", -3.5, DENVER)]))
+        status, content_type, body = respond("/rows?teams=LAC&presets=blow", BEFORE_TIP_OFF, get,
+                                             lines=odds.PreGameLines(LINE_KEY, get))
+        self.assertEqual(json.loads(body)["rows"][0]["pre_game_line"], "Clippers favored by 3.5")
+
+    def test_a_game_listed_with_another_on_the_same_night_still_shows_its_line(self):
+        listing = [odds_game("Los Angeles Clippers", -3.5, DENVER), odds_game(DALLAS, -4.5, HOUSTON)]
+        get = Counting(dallas_responses("pre", listing))
+        row = self.dal_row(BEFORE_TIP_OFF, get, odds.PreGameLines(LINE_KEY, get))
+        self.assertEqual(row["pre_game_line"], "Mavericks favored by 4.5")
+
+    def test_an_odds_answer_that_is_not_a_list_of_games_shows_no_line_and_no_error(self):
+        get = Counting(dallas_responses("pre", {"message": "Usage quota reached"}))
+        row = self.dal_row(BEFORE_TIP_OFF, get, odds.PreGameLines(LINE_KEY, get))
+        self.assertIsNone(row["pre_game_line"])
+        self.assertIsNotNone(row["next_game"])
+
+    def test_a_listed_game_missing_a_field_is_skipped_and_the_others_still_show(self):
+        listing = [{"home_team": DALLAS, "away_team": HOUSTON}, odds_game(DALLAS, -4.5, HOUSTON)]
+        get = Counting(dallas_responses("pre", listing))
+        row = self.dal_row(BEFORE_TIP_OFF, get, odds.PreGameLines(LINE_KEY, get))
+        self.assertEqual(row["pre_game_line"], "Mavericks favored by 4.5")
 
 
 if __name__ == "__main__":
