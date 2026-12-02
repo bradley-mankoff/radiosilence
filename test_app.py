@@ -3036,19 +3036,21 @@ class PreGameLineTest(unittest.TestCase):
         self.assertEqual(status, 200)
         return json.loads(body)["rows"][0]
 
+    def before_tip_off_row(self, listing):
+        """Dallas's row at BEFORE_TIP_OFF, with The Odds API answering `listing`."""
+        get = Counting(dallas_responses("pre", listing))
+        return self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+
     def test_a_team_before_tip_off_shows_the_favorite_in_words(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON)]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "DAL -4.5")
 
     def test_the_line_names_the_favorite_even_when_it_is_the_other_team(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, 2.5, HOUSTON)]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, 2.5, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "HOU -2.5")
 
     def test_a_zero_line_reads_even(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, 0, HOUSTON)]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, 0, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "Even")
 
     def test_a_started_game_keeps_its_line_beside_its_verdict(self):
@@ -3084,13 +3086,11 @@ class PreGameLineTest(unittest.TestCase):
         self.assertIsNone(row["pre_game_line"])
 
     def test_a_line_for_the_same_teams_on_another_day_is_not_this_game_s(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, HOUSTON, "2026-10-25T00:30:00Z")]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, HOUSTON, "2026-10-25T00:30:00Z")])
         self.assertIsNone(row["pre_game_line"])
 
     def test_a_line_for_another_opponent_at_the_same_time_is_not_this_game_s(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4.5, DENVER)]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, -4.5, DENVER)])
         self.assertIsNone(row["pre_game_line"])
 
     def test_a_copy_without_an_odds_key_shows_no_line(self):
@@ -3152,26 +3152,21 @@ class PreGameLineTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"][0]["pre_game_line"], "LAC -3.5")
 
     def test_a_game_listed_with_another_on_the_same_night_still_shows_its_line(self):
-        listing = [odds_game("Los Angeles Clippers", -3.5, DENVER), odds_game(DALLAS, -4.5, HOUSTON)]
-        get = Counting(dallas_responses("pre", listing))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game("Los Angeles Clippers", -3.5, DENVER),
+                                       odds_game(DALLAS, -4.5, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "DAL -4.5")
 
     def test_a_whole_number_line_drops_the_decimal_point(self):
-        get = Counting(dallas_responses("pre", [odds_game(DALLAS, -4, HOUSTON)]))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([odds_game(DALLAS, -4, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "DAL -4")
 
     def test_an_odds_answer_that_is_not_a_list_of_games_shows_no_line_and_no_error(self):
-        get = Counting(dallas_responses("pre", {"message": "Usage quota reached"}))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row({"message": "Usage quota reached"})
         self.assertIsNone(row["pre_game_line"])
         self.assertIsNotNone(row["next_game"])
 
     def test_a_listed_game_missing_a_field_is_skipped_and_the_others_still_show(self):
-        listing = [{"home_team": DALLAS, "away_team": HOUSTON}, odds_game(DALLAS, -4.5, HOUSTON)]
-        get = Counting(dallas_responses("pre", listing))
-        row = self.dal_row(BEFORE_TIP_OFF, get, pre_game_line.PreGameLines(LINE_KEY, get))
+        row = self.before_tip_off_row([{"home_team": DALLAS, "away_team": HOUSTON}, odds_game(DALLAS, -4.5, HOUSTON)])
         self.assertEqual(row["pre_game_line"], "DAL -4.5")
 
 

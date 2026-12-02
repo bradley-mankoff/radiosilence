@@ -606,8 +606,9 @@ def highlights_button(button):
 
 
 def card(row, picks):
-    """One followed team's card: a dot carrying the Verdict, its name, the rules applied to it, the button
-    that opens its catch-up screen whatever the Verdict, and its highlights button.
+    """One followed team's card: a dot carrying the Verdict, its name (none when its logo names the team), the
+    Pre-Game Line under that, the rules applied to it, the button that opens its catch-up screen whatever the
+    Verdict, and its highlights button.
 
     `picks` carries the fan's team picks, so Back from the catch-up screen returns to them all, and the
     tracked players on this row, whose checks the combined rules panel lists beside the Presets.
