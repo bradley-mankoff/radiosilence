@@ -7,8 +7,8 @@ players.py judges each tracked player's night from the same saved game and the p
 this file folds every player's answer into his team's row; players.py also serves this season's rosters at
 /players for setup's search; catchup.py rebuilds the score, box score and plays as of the moment the fan
 names; highlights.py finds each started game's highlight reel without
-giving away its title, thumbnail or length; odds.py keeps each game's Pre-Game Line from The Odds API, read
-in words on the card; page.py turns the rows into the list and the catch-up answer
+giving away its title, thumbnail or length; pre_game_line.py keeps each game's Pre-Game Line from The Odds
+API, read in words on the card; page.py turns the rows into the list and the catch-up answer
 into the catch-up screen; and this file serves them all, sharing ESPN answers for a short while. Only the
 catch-up answer and screen carry a score, clock or quarter, and only for the plays at or before the moment
 the fan names: every other answer holds no score, clock, quarter, win-probability percentage, or a started
@@ -27,9 +27,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import highlights
-import odds
 import page
 import players
+import pre_game_line
 import presets
 from catchup import TIP_OFF, catch_up, moment_seconds
 from judging import (ESPN, TEAM_LIST, combined_verdict, espn_abbreviation, espn_abbreviations,
@@ -223,13 +223,13 @@ def catchup_page(team, params, picks, now, get):
     return page.catchup_screen(team, picks, game_id, catch_up(summary, *moment), moment, tab)
 
 
-def pre_game_words(now, lines=None):
-    """A function giving a game's Pre-Game Line in words, after `lines` is refreshed at `now`; without `lines`
-    every game has none."""
-    if lines is None:
+def pre_game_words(now, pre_game_lines=None):
+    """A function giving a game's Pre-Game Line in words, after `pre_game_lines` is refreshed at `now`;
+    without `pre_game_lines` every game has none."""
+    if pre_game_lines is None:
         return lambda event: None
-    lines.refresh(now)
-    return lines.words
+    pre_game_lines.refresh(now)
+    return pre_game_lines.words
 
 
 def highlight_buttons(now, reels=None):
@@ -319,7 +319,7 @@ def team_row(group, today, today_games, get, fan, highlights, logos, words):
     return line
 
 
-def judged_rows(picks, now, get, reels=None, lines=None):
+def judged_rows(picks, now, get, reels=None, pre_game_lines=None):
     """One row per followed team on `now`'s Game day, each judged by the fan's Presets and every tracked
     player on it.
 
@@ -333,14 +333,14 @@ def judged_rows(picks, now, get, reels=None, lines=None):
     if not any(group.abbreviation for group in groups):
         return [unknown_row(group.name) for group in groups]
     logos = espn_logos(get)
-    words = pre_game_words(now, lines)
+    words = pre_game_words(now, pre_game_lines)
     scoreboard = get(f"{ESPN}/scoreboard?dates={today:%Y%m%d}")
     today_games = [event for event in scoreboard["events"] if start_time(event).date() == today]
     return [team_row(group, today, today_games, get, picks.fan, buttons, logos, words)
             if group.abbreviation else unknown_row(group.name) for group in groups]
 
 
-def root_page(query, now, get, reels=None, notice=None, lines=None):
+def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
     """The page at `/` for `query`: setup, the list of cards for the teams it names with each tracked
     player folded into his team's card, or the catch-up screen of the team it names.
 
@@ -358,7 +358,7 @@ def root_page(query, now, get, reels=None, notice=None, lines=None):
         try:
             if showing_setup:
                 return page.setup_screen(sorted(espn_abbreviations(get)), picks)
-            return page.list_screen(judged_rows(picks, now, get, reels, lines), picks)
+            return page.list_screen(judged_rows(picks, now, get, reels, pre_game_lines), picks)
         except ESPN_UNREACHABLE as error:  # say so plainly; a missing answer must not look like a Verdict
             notice = espn_outage(error)
     if showing_setup:
@@ -389,13 +389,13 @@ def catchup_answer(params, now, get):
         return json_answer(400, {"error": str(error)})
 
 
-def respond(path, now, get, reels=None, lines=None):
+def respond(path, now, get, reels=None, pre_game_lines=None):
     """Return (status, content type, body bytes) for a GET of `path`.
 
     `now` sets the Game day, `get` returns ESPN's JSON for a URL (the server passes a Cached fetch), and
     `reels` finds each started game's highlights button (the server passes the Highlights cache), and
-    `lines` gives each game's Pre-Game Line in words (the server passes the PreGameLines). A data source this
-    build cannot read gets its notice, and ESPN is never read in its place.
+    `pre_game_lines` gives each game's Pre-Game Line in words (the server passes the PreGameLines). A data
+    source this build cannot read gets its notice, and ESPN is never read in its place.
     """
     url = urlsplit(path)
     source = data_source()
@@ -413,7 +413,7 @@ def respond(path, now, get, reels=None, lines=None):
         params = parse_qs(url.query)
         picks = picks_from_query(params)
         try:
-            rows = judged_rows(picks, now, get, reels, lines)
+            rows = judged_rows(picks, now, get, reels, pre_game_lines)
         except ESPN_UNREACHABLE as error:
             return json_answer(503, {"error": espn_outage(error)})
         return json_answer(200, {"rows": rows})
@@ -426,7 +426,7 @@ def respond(path, now, get, reels=None, lines=None):
     if static in STATIC_FILES:  # the manifest and its icons, by name, so no other path reaches disk
         return 200, STATIC_FILES[static], (STATIC_DIR / static).read_bytes()
     if url.path == "/":
-        return 200, HTML_TYPE, root_page(url.query, now, get, reels, notice, lines).encode()
+        return 200, HTML_TYPE, root_page(url.query, now, get, reels, notice, pre_game_lines).encode()
     return 404, TEXT_TYPE, b"Not found"
 
 
@@ -434,7 +434,7 @@ CACHE = Cached(fetch)
 # The playlist page is read only for a game past its wait, and each game's answer is kept for a while.
 HIGHLIGHTS = highlights.Highlights(lambda: fetch_page(highlights.PLAYLIST), oembed)
 # Every copy reads its Pre-Game Line from The Odds API with its own key; an empty key shows no line.
-PRE_GAME_LINES = odds.PreGameLines(os.environ.get(odds.KEY_SETTING, "").strip(), fetch)
+PRE_GAME_LINES = pre_game_line.PreGameLines(os.environ.get(pre_game_line.KEY_SETTING, "").strip(), fetch)
 
 
 class Handler(BaseHTTPRequestHandler):

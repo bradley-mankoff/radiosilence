@@ -10,7 +10,7 @@ from collections import namedtuple
 from datetime import timedelta
 from urllib.parse import quote
 
-from judging import instant
+from judging import instant, start_time
 
 ODDS = "https://api.the-odds-api.com/v4/sports/basketball_nba/odds"
 KEY_SETTING = "RADIOSILENCE_ODDS_API_KEY"  # a copy without a key shows no line and asks The Odds API for nothing
@@ -20,7 +20,7 @@ EVEN = "Even"
 
 # One game's last line taken before tip-off: the day and the two teams' names as The Odds API spells them, the
 # favorite's name (None for an even line) and the spread's margin in points.
-Taken = namedtuple("Taken", "day teams favorite margin")
+Line = namedtuple("Line", "day teams favorite margin")
 
 
 def request_url(key):
@@ -57,12 +57,12 @@ def sides(event):
     return [side["team"] for side in event["competitions"][0]["competitors"]]
 
 
-def line_words(taken, event):
+def line_words(line, event):
     """The Pre-Game Line in words for `event`, naming the favorite by its nickname as ESPN spells it."""
-    if taken.favorite is None:
+    if line.favorite is None:
         return EVEN
-    favorite = next(team for team in sides(event) if named(team, taken.favorite))
-    return f"{favorite['shortDisplayName']} favored by {taken.margin:g}"
+    favorite = next(team for team in sides(event) if named(team, line.favorite))
+    return f"{favorite['shortDisplayName']} favored by {line.margin:g}"
 
 
 class PreGameLines:
@@ -72,8 +72,10 @@ class PreGameLines:
     def __init__(self, key, get):
         self.key, self.get = key, get
         self.asked_at = None  # when The Odds API was last asked, whether or not it answered
-        self.taken = {}  # (day, frozenset of team names) -> Taken
-        self.lock = threading.Lock()  # so two requests at once cannot both ask and write the same lines
+        self.taken = {}  # (day, frozenset of team names) -> Line
+        # Guards asked_at and taken, so two requests at once cannot both ask. The request itself runs outside
+        # the lock, so a slow answer does not hold up every page request meanwhile.
+        self.lock = threading.Lock()
 
     def refresh(self, now):
         """Keep each game's line as the Odds API lists it at `now`, but only for a game not yet tipped off: a
@@ -83,29 +85,32 @@ class PreGameLines:
             if not self.key or (self.asked_at is not None and now - self.asked_at < ASK_EVERY):
                 return
             self.asked_at = now
+        try:
+            listing = self.get(request_url(self.key))
+        except UNREACHABLE:  # no line this time; the page shows its Verdict without one
+            return
+        if not isinstance(listing, list):  # an error answer, such as {"message": ...}, lists no games
+            return
+        found = {}
+        for game in listing:
             try:
-                listing = self.get(request_url(self.key))
-            except UNREACHABLE:  # no line this time; the page shows its Verdict without one
-                return
-            if not isinstance(listing, list):  # an error answer, such as {"message": ...}, lists no games
-                return
-            for game in listing:
-                try:
-                    tip_off = instant(game["commence_time"])
-                    teams = (game["home_team"], game["away_team"])
-                    line = line_of(game.get("bookmakers", []), teams)
-                except (AttributeError, KeyError, TypeError, ValueError):  # skip a garbled game, not the rest
-                    continue
-                if now >= tip_off or line is None:
-                    continue
-                self.taken[(tip_off.date(), frozenset(teams))] = Taken(tip_off.date(), teams, *line)
+                tip_off = instant(game["commence_time"])
+                teams = (game["home_team"], game["away_team"])
+                line = line_of(game.get("bookmakers", []), teams)
+            except (AttributeError, KeyError, TypeError, ValueError):  # skip a garbled game, not the rest
+                continue
+            if now >= tip_off or line is None:
+                continue
+            found[(tip_off.date(), frozenset(teams))] = Line(tip_off.date(), teams, *line)
+        with self.lock:
+            self.taken.update(found)
 
     def words(self, event):
         """The Pre-Game Line in words for ESPN's `event`, or None when no line was kept for its game."""
         with self.lock:
             kept = list(self.taken.values())
-        day = instant(event["date"]).date()
-        for taken in kept:
-            if taken.day == day and all(any(named(team, name) for team in sides(event)) for name in taken.teams):
-                return line_words(taken, event)
+        day = start_time(event).date()
+        for line in kept:
+            if line.day == day and all(any(named(team, name) for team in sides(event)) for name in line.teams):
+                return line_words(line, event)
         return None
