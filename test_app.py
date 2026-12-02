@@ -1635,6 +1635,13 @@ def words(markup):
     return " ".join("".join(parser.parts).split())
 
 
+def declarations(page, selector):
+    """The properties the page's stylesheet sets for one selector, such as `.wordmark`, keyed by property."""
+    body = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", page).group(1)
+    return {name.strip(): value.strip() for name, value in
+            (part.split(":", 1) for part in body.split(";") if ":" in part)}
+
+
 def page_cards(page):
     """Every card on a list page: its attributes, each card with its own markup."""
     return [(dict(re.findall(r'([a-z-]+)="([^"]*)"', attrs)), markup)
@@ -1795,6 +1802,31 @@ class PageTest(PageServing):
         href = next(attrs for tag, attrs in tags(header) if tag == "a")["href"]
         self.assertTrue(href.startswith("/?setup=1&teams=LAL&"), href)
         self.assertIn("presets=blow", href)
+
+    def test_the_header_wordmark_reads_radiosilence_as_one_camel_case_word(self):
+        page = self.page("/?teams=LAL&presets=blow")
+        header = re.search(r"<header>(.*?)</header>", page, re.S).group(1)
+        self.assertEqual(re.search(r'<span class="wordmark">(.*?)</span>', header).group(1), "RadioSilence")
+
+    def test_the_header_wordmark_is_not_set_in_spaced_capitals(self):
+        page = self.page("/?teams=LAL&presets=blow")
+        self.assertNotIn("text-transform", declarations(page, ".wordmark"))
+        self.assertNotIn("letter-spacing", declarations(page, ".wordmark"))
+        self.assertNotIn("text-transform", declarations(page, "header b"))
+
+    def test_the_header_wordmark_is_heavy(self):
+        page = self.page("/?teams=LAL&presets=blow")
+        self.assertGreaterEqual(int(declarations(page, ".wordmark")["font-weight"]), 800)
+
+    def test_the_header_wordmark_is_in_the_badges_own_red(self):
+        # The red sampled from icon-180.png. The page's --stay red is a different red, so it is not the badge's.
+        page = self.page("/?teams=LAL&presets=blow")
+        self.assertEqual(declarations(page, ".wordmark")["color"], "#e01e26")
+
+    def test_the_header_wordmark_is_large_enough_to_read_on_the_dark_header(self):
+        page = self.page("/?teams=LAL&presets=blow")
+        size = declarations(page, ".wordmark")["font-size"]
+        self.assertGreaterEqual(float(size.removesuffix("rem")), 1.25)
 
     def test_the_comma_joined_teams_the_script_saves_show_one_card_each(self):
         # The script saves the picks joined with commas, so a reload arrives as one `teams` value.

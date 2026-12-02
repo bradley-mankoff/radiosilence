@@ -44,7 +44,9 @@ STYLE = """
   .brand { width:28px; height:28px; border-radius:50%; }
   header { display:flex; justify-content:space-between; align-items:center; padding:14px 18px;
            border-bottom:1px solid var(--line); }
-  header b { letter-spacing:.18em; font-size:.8rem; text-transform:uppercase; }
+  /* The badge's red, sampled from icon-180.png, in a font stack of our own rather than Radio Shack's. */
+  .wordmark { font-family:"Arial Black","Helvetica Neue",Arial,sans-serif; font-weight:900;
+              font-size:1.4rem; line-height:1; color:#e01e26; }
   header .gear { color:var(--dim); font-size:1.3rem; text-decoration:none; }
   h1, h2 { font-size:1rem; text-transform:uppercase; letter-spacing:.12em; color:var(--dim);
            margin:22px 18px 8px; font-weight:600; }
@@ -358,7 +360,7 @@ def header(gear_href=None):
     gear = (f'<a class="gear" href="{escape(gear_href)}" aria-label="Setup">⚙︎</a>'
             if gear_href else "")
     return (f'<header><b><img class="brand" src="/icon-180.png" alt="">'
-            f"{NAME}</b> {gear}</header>")
+            f'<span class="wordmark">{NAME}</span></b> {gear}</header>')
 
 
 def shell(body, refresh=False, gear_href=None):
