@@ -1,8 +1,8 @@
 """Pre-Game Line: who was favored and by how much, as the betting line stood before tip-off.
 
 The Odds API supplies the line in every copy, because ESPN's own line is missing for about one game in five.
-Each game keeps the last line taken before its tip-off, and a card reads it in words, such as "Mavericks
-favored by 4.5" or "Even", so a line that moves during the game never shows.
+Each game keeps the last line taken before its tip-off, and a card reads it in words, such as "POR -4.5"
+or "Even", so a line that moves during the game never shows.
 """
 
 import threading
@@ -58,11 +58,12 @@ def sides(event):
 
 
 def line_words(line, event):
-    """The Pre-Game Line in words for `event`, naming the favorite by its nickname as ESPN spells it."""
+    """The Pre-Game Line in words for `event`: the favorite's abbreviation as ESPN spells it, then its spread as a
+    negative number ("POR -4.5", "POR -4"), or EVEN for a zero line."""
     if line.favorite is None:
         return EVEN
     favorite = next(team for team in sides(event) if named(team, line.favorite))
-    return f"{favorite['shortDisplayName']} favored by {line.margin:g}"
+    return f"{favorite['abbreviation']} -{line.margin:g}"
 
 
 class PreGameLines:

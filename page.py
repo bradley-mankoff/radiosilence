@@ -616,7 +616,9 @@ def card(row, picks):
     following = [followed for followed in picks.following
                  if judging.team_key(followed.player.team) == judging.team_key(row["team"])]
     logo = row.get("logo")
-    badge = f'<img class="logo" src="{escape(logo)}" alt="">' if logo else ""
+    # The logo names the team for a screen reader, so a card with one shows no name as text; without one, it stays.
+    badge = f'<img class="logo" src="{escape(logo)}" alt="{team}">' if logo else ""
+    name = "" if logo else team
     watch = (f'<a class="watching" href="'
              f'{escape(page_href(picks, catchup_team=row["team"]))}">'
              f'I\'m watching</a>')
@@ -632,9 +634,9 @@ def card(row, picks):
         line = f"<small>{escape(under)}</small>" if under else ""
     # The Pre-Game Line stays under the name before and after tip-off, beside the Verdict when there is one.
     pregame = row.get("pre_game_line")
-    pregame_line = f"<small>Pre-Game Line<br>{escape(pregame)}</small>" if pregame else ""
+    pregame_line = f"<small>Pre-Game Line: {escape(pregame)}</small>" if pregame else ""
     return f"""<article class="card" data-team="{team}">
-<details><summary>{dot}{badge}<span class="t">{team}{line}{pregame_line}</span></summary>
+<details><summary>{dot}{badge}<span class="t">{name}{line}{pregame_line}</span></summary>
 <div class="rules">{rules_panel(picks.fan, following)}</div></details>
 <div class="actions">{watch}
 {highlights_button(row.get("highlights"))}</div>

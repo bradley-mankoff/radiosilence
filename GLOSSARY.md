@@ -63,7 +63,7 @@ _Avoid_: filter, mode, profile
 The Presets that ship are **Wins for my team**, **No blowout losses**, **Close games** and **High-scoring games**. A fan's edits to a Preset's settings overwrite its shipped definition, and Reset to default restores it.
 
 **Pre-Game Line**:
-Who was favored and by how much, as the betting line stood before tip-off, shown in words ("Mavericks favored by 4.5") under that label on a team's card before and after tip-off. It comes from The Odds API in every copy, is frozen at tip-off, and also feeds the win probability on the iOS copy. A line that moves during the game is never shown, because it follows the score.
+Who was favored and by how much, as the betting line stood before tip-off, shown on a team's card before and after tip-off as one line under the label, "Pre-Game Line: POR -4.5": the favorite's abbreviation, then its spread as a negative number ("POR -4" for a whole number), or "Pre-Game Line: Even" for a zero line. It comes from The Odds API in every copy, is frozen at tip-off, and also feeds the win probability on the iOS copy. A line that moves during the game is never shown, because it follows the score.
 _Avoid_: odds, spread, live line
 
 **Close ending**:

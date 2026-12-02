@@ -271,12 +271,13 @@ def next_event(schedule, abbreviation):
 
 
 def preview_of(event, today, abbreviation):
-    """The Next-game preview for the team's unstarted game `event`, on the Game day `today`."""
+    """The Next-game preview for the team's unstarted game `event`, on the Game day `today`, naming the opponent
+    by its abbreviation as the setup chips do."""
     ours = competitor(event, abbreviation)
     start = start_time(event)
     day = "Today" if start.date() == today else f"{start:%a, %b} {start.day}"
     opponent = next(side for side in event["competitions"][0]["competitors"] if side is not ours)
-    return {"day": day, "time": f"{start:%-I:%M %p}", "opponent": opponent["team"]["displayName"],
+    return {"day": day, "time": f"{start:%-I:%M %p}", "opponent": opponent["team"]["abbreviation"],
             "home": ours["homeAway"] == "home"}
 
 
