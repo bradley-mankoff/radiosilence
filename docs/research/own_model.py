@@ -22,7 +22,7 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
-from app import TEAM  # noqa: E402
+TEAM = "DAL"  # the team whose games this folder replays; app.py no longer names one
 from judging import seconds_left  # noqa: E402
 
 LAST_TWO_MINUTES = 48 * 60 - 120  # game seconds elapsed when 2:00 is left in Q4

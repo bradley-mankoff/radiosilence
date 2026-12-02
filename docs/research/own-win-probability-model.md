@@ -1,5 +1,7 @@
 # An own win-probability model for the 95% Stay away rule
 
+> Superseded for the iOS copy: its constants were fitted to ESPN's win-probability percentages. The outcome-fitted constants and their Stay away check are in `own-win-probability-fit.md`.
+
 Date: 2026-10-25. Script: `docs/research/own_model.py` (run `python3 docs/research/own_model.py /tmp/bgw-season-2026`). Data: the same 82 cached 2025-26 Mavericks summaries used in `docs/research/backtest-2025-26.md` (26 wins, 56 losses), replayed in chronological play order.
 
 ## Answer
