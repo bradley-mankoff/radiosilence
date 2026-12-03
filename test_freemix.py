@@ -491,7 +491,6 @@ class FreeMixLogosTest(unittest.TestCase):
 
     def test_a_free_mix_card_shows_the_badge_and_no_abbreviation_as_text(self):
         # The card names the team by its badge, as the ESPN copy does: only the opponent reads.
-        import re
         history = freemix.History()
         history.observe([game(22, HOU, DAL, 88, 91, 3, "5:00", "in_progress")])
         board = board_for([game(22, HOU, DAL, 88, 91, 3, "5:00", "in_progress")])
