@@ -2006,11 +2006,16 @@ class PageTest(PageServing):
         self.assertIn("Today, 7:30 PM vs HOU", summary_text(card))
         self.assertNotIn('class="opp"', card)
 
-    def test_the_opponent_logo_sits_on_the_text_line(self):
-        props = declarations(self.page("/?teams=IND&presets=blow"), ".card .opp")
-        self.assertTrue(props["width"].endswith("em"), props)
-        self.assertTrue(props["height"].endswith("em"), props)
-        self.assertIn("vertical-align", props)
+    def test_the_opponent_logo_is_the_same_size_as_the_team_badge(self):
+        started = self.page("/?teams=IND&presets=blow")
+        preview = self.page("/?teams=DAL")
+        badge = declarations(started, ".card .logo")
+        opp = declarations(started, ".card .opp")
+        self.assertEqual(opp["width"], badge["width"])
+        self.assertEqual(opp["height"], badge["height"])
+        self.assertIn("vertical-align", opp)
+        for page in (started, preview):
+            self.assertIn('class="opp"', cards(page)["IND" if page is started else "DAL"])
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
