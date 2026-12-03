@@ -380,7 +380,8 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
     which gives anything away."""
     abbreviation = group.abbreviation
     game = next((game for game in today_games
-                 if freemix.state_of(game) != "pre" and freemix.involves(game, abbreviation)), None)
+                 if game.get("id") is not None and freemix.state_of(game) != "pre"
+                 and freemix.involves(game, abbreviation)), None)
     if game is None:
         pre = next((game for game in today_games
                     if freemix.state_of(game) == "pre" and freemix.involves(game, abbreviation)),

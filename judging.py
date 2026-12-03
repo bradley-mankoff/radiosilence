@@ -149,6 +149,8 @@ def close_games(summary, abbreviation, fan):
     close_along_the_way = observed > 0 and seconds_close_along_the_way / observed > along_share
     window_start = REGULATION - minutes * 60
     if last_score_at < window_start:  # before the last-minutes window only Close along the way decides
+        if observed <= 0:  # one moment is too little to measure Close along the way
+            return NOT_YET
         return FITS if close_along_the_way else DOESNT_FIT
     close_ending = last_score_at > REGULATION or any(  # any overtime counts
         abs(lead) <= points and window_start <= moment <= REGULATION for moment, lead in moments)

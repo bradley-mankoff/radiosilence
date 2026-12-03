@@ -410,6 +410,33 @@ class RecordedAnswerTest(unittest.TestCase):
                                               close_history)
         self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Watch")
 
+    def test_a_tied_game_seen_only_once_is_too_early_under_close_games(self):
+        # One moment is too little to measure Close along the way: a tied game the server
+        # has seen only once reads Too early to call, not Stay away.
+        import json
+        history = freemix.History()
+        only = recorded_game(114, RECORDED_HOU, RECORDED_DAL, 50, 50, 2, "6:00",
+                             "2nd Qtr", "in_progress", "6:00 - 2nd Qtr")
+        history.observe([only])
+        board = board_for([only])
+        _, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=close", board,
+                                              history)
+        self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Too early to call")
+
+    def test_a_started_game_without_an_id_does_not_break_the_rows(self):
+        # The schema always sends id; without one the row skips the game instead of
+        # turning /rows into a 500.
+        import json
+        bad = recorded_game(115, RECORDED_HOU, RECORDED_DAL, 90, 88, 3, "6:00",
+                            "3rd Qtr", "in_progress", "6:00 - 3rd Qtr")
+        del bad["id"]
+        board = board_for([bad])
+        status, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                                   freemix.History())
+        self.assertEqual(status, 200)
+        row = json.loads(body)["rows"][0]
+        self.assertIn(row["verdict"], ("Watch", "Stay away", "Too early to call", None))
+
     def test_a_game_that_has_not_started_says_so(self):
         # A team whose game is scheduled for tonight but has not tipped off gets no Verdict yet,
         # and the detail says so instead of claiming nothing is scheduled.
