@@ -1920,10 +1920,17 @@ class PageTest(PageServing):
         self.assertNotIn("<img", card)
 
     def test_a_started_game_card_names_its_opponent(self):
-        away = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
-        self.assertIn("at NY", summary_text(away))
-        home = cards(self.page("/?teams=NY&presets=blow"))["NY"]
-        self.assertIn("vs BOS", summary_text(home))
+        away = cards(self.page("/?teams=IND&presets=blow"))["IND"]
+        self.assertIn("at MIA", summary_text(away))
+        home = cards(self.page("/?teams=MIA&presets=blow"))["MIA"]
+        self.assertIn("vs IND", summary_text(home))
+
+    def test_a_started_game_card_without_presets_still_names_its_opponent(self):
+        card = cards(self.page("/?teams=BOS"))["BOS"]
+        self.assertIn("at NY", summary_text(card))
+        for spoiler in ["Today", "Sat", "7:30 PM", "12:00 PM", "post", "final",
+                        "overtime", "Final"]:
+            self.assertNotIn(spoiler, summary_text(card), spoiler)
 
     def test_a_started_game_card_names_no_day_time_or_state(self):
         for team in ("BOS", "NY"):
@@ -2859,7 +2866,7 @@ class PlayerSetupTest(PageServing):
                                get=espn(responses)))["DAL"]
         dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
         self.assertEqual(dot["class"], "dot none")
-        self.assertEqual(summary_text(card), "")  # the logo names DAL; no note, no preview
+        self.assertEqual(summary_text(card), "vs BOS")  # the logo names DAL; opponent stays, no note
 
 
 @unittest.skipUnless(os.path.exists(f"{SEASON_CACHE}/schedule.json"),

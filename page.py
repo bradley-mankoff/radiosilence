@@ -644,14 +644,23 @@ def card(row, picks, catchup_offered=True):
     else:
         watch = ""
     verdict, preview = row["verdict"], row["next_game"]
+    opponent = row.get("opponent")
     if verdict:
         dot = (f'<span class="dot {DOT_CLASSES[verdict]}" role="img" '
                f'aria-label="{escape(verdict)}"></span>')
-        opponent = row.get("opponent")
-        line = f"<small>{escape(opponent_words(opponent))}</small>" if opponent else ""
     else:
-        # No Verdict yet: a hollow dot, and the Next-game preview or the row's own words under the name.
+        # No Verdict yet: a hollow dot.
         dot = '<span class="dot none" aria-hidden="true"></span>'
+    if opponent:
+        # A started game names its opponent whatever the Verdict, with the row's own words beside
+        # it when there is no Verdict to carry them; the preview stays for games yet to tip off.
+        line = f"<small>{escape(opponent_words(opponent))}</small>"
+        if not verdict and row.get("detail"):
+            line += f"<small>{escape(row['detail'])}</small>"
+    elif verdict:
+        line = ""
+    else:
+        # No game started: the Next-game preview or the row's own words under the name.
         under = preview_words(preview) if preview else (row["detail"] or "")
         line = f"<small>{escape(under)}</small>" if under else ""
     # The Pre-Game Line stays under the name before and after tip-off, beside the Verdict when there is one.
