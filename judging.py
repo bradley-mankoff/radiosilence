@@ -272,8 +272,8 @@ def espn_logos(get):
                 entries = team["team"].get("logos") or []
                 dark = next((entry.get("href") for entry in entries
                              if "dark" in (entry.get("rel") or [])), None)
-                logos[team["team"]["abbreviation"]] = dark or ((entries[0] or {}).get("href")
-                                                                      if entries else None)
+                fallback = (entries[0] or {}).get("href") if entries else None
+                logos[team["team"]["abbreviation"]] = dark or fallback
     return logos
 
 
