@@ -154,10 +154,13 @@ class FreeMixRowsTest(unittest.TestCase):
                                                               history)
         self.assertEqual(status, 200)
         payload = body.decode()
+        # The badge URL carries the team's stable league id, whose digits can read as a score
+        # (Dallas's id holds "61"), so the scan runs without it: the id never changes with the game.
+        redacted = re.sub(r'"logo": "[^"]*"', '"logo": ""', payload)
         for spoiler in ["113", "87", "61", "58", "%", "0.98",
                         "3:00", "6:00", "4th", "Qtr", "Final", "final", "overtime",
                         "23:10"]:
-            self.assertNotIn(spoiler, payload, spoiler)
+            self.assertNotIn(spoiler, redacted, spoiler)
         row = json.loads(body)["rows"][0]
         self.assertEqual(set(row), {"team", "verdict", "detail", "next_game", "opponent",
                                     "highlights", "logo", "pre_game_line"})
@@ -471,6 +474,79 @@ class RecordedAnswerTest(unittest.TestCase):
         setup = body.decode()
         self.assertIn("set up yet", setup)
         self.assertIn("Which teams do you follow?", setup)
+
+
+class FreeMixLogosTest(unittest.TestCase):
+
+    def test_a_started_row_carries_the_nba_logo(self):
+        # Dallas on the free mix carries its badge from the NBA's own image server, never ESPN's.
+        history = freemix.History()
+        history.observe([game(21, HOU, DAL, 50, 48, 2, "6:00", "in_progress")])
+        history.observe([game(21, HOU, DAL, 100, 80, 4, "6:00", "in_progress")])
+        board = board_for([game(21, HOU, DAL, 100, 80, 4, "6:00", "in_progress")])
+        _, _, body = respond_as_free_mix("/rows?teams=DAL&presets=blow", board, history)
+        row = json.loads(body)["rows"][0]
+        self.assertEqual(row["logo"],
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+
+    def test_a_free_mix_card_shows_the_badge_and_no_abbreviation_as_text(self):
+        # The card names the team by its badge, as the ESPN copy does: only the opponent reads.
+        history = freemix.History()
+        history.observe([game(22, HOU, DAL, 88, 91, 3, "5:00", "in_progress")])
+        board = board_for([game(22, HOU, DAL, 88, 91, 3, "5:00", "in_progress")])
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?teams=DAL&presets=blow", NOW, lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url}")),
+                freemix_board=board, freemix_history=history)
+        page = body.decode()
+        self.assertIn('<img class="logo" '
+                      'src="https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg" '
+                      'alt="DAL">', page)
+        summaries = re.findall(r"<summary>(.*?)</summary>", page, re.S)
+        self.assertTrue(summaries)
+        for summary in summaries:
+            self.assertNotIn("DAL", re.sub(r"<[^>]+>", "", summary))
+
+    def test_a_balldontlie_spelling_gets_the_same_nba_logo(self):
+        # GSW spells Golden State the league's way; the rows judge it as GS and badge it the same.
+        history = freemix.History()
+        history.observe([game(23, HOU, team("GSW"), 50, 48, 2, "6:00", "in_progress")])
+        history.observe([game(23, HOU, team("GSW"), 100, 80, 4, "6:00", "in_progress")])
+        board = board_for([game(23, HOU, team("GSW"), 100, 80, 4, "6:00", "in_progress")])
+        _, _, body = respond_as_free_mix("/rows?teams=GSW&presets=blow", board, history)
+        row = json.loads(body)["rows"][0]
+        self.assertEqual(row["logo"],
+                         "https://cdn.nba.com/logos/nba/1610612744/primary/L/logo.svg")
+
+    def test_a_game_that_has_not_started_carries_the_badge_too(self):
+        tonight = {"id": 24, "date": "2026-10-23", "season": 2026, "status": "7:30 PM CT",
+                   "status_state": "scheduled", "period": 0, "time": None, "postseason": False,
+                   "home_team_score": 0, "visitor_team_score": 0,
+                   "datetime": "2026-10-23T23:10:00.000Z",
+                   "home_team": HOU, "visitor_team": DAL}
+        board = board_for([tonight])
+        _, _, body = respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                              freemix.History())
+        row = json.loads(body)["rows"][0]
+        self.assertIsNone(row["verdict"])
+        self.assertEqual(row["logo"],
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+
+    def test_a_copy_without_a_key_still_badges_a_known_team(self):
+        board = freemix.Board("", lambda url: {"data": []}, clock=lambda: 0)
+        _, _, body = respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                              freemix.History())
+        row = json.loads(body)["rows"][0]
+        self.assertEqual(row["logo"],
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+
+    def test_a_team_the_logo_source_does_not_know_keeps_its_name_as_text(self):
+        board = board_for([])
+        _, _, body = respond_as_free_mix("/rows?teams=ZZZ&presets=blow", board,
+                                              freemix.History())
+        row = json.loads(body)["rows"][0]
+        self.assertIsNone(row.get("logo"))
 
 
 if __name__ == "__main__":
