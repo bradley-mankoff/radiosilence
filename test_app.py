@@ -2997,7 +2997,7 @@ class DataSourceTest(unittest.TestCase):
         self.assertEqual([row["team"] for row in rows], ["BOS", "IND"])
         self.assertEqual([row["verdict"] for row in rows], ["Stay away", "Too early to call"])
 
-    def test_the_free_mix_setting_answers_clearly_instead_of_reading_espn(self):
+    def test_the_free_mix_setting_judges_from_balldontlie_instead_of_reading_espn(self):
         asked = []
 
         def get(url):
@@ -3005,13 +3005,13 @@ class DataSourceTest(unittest.TestCase):
             raise AssertionError(f"the server read {url} for a data source it cannot use")
 
         status, content_type, body = self.respond_as("free-mix", "/rows?teams=BOS&presets=blow", get)
-        self.assertEqual(status, 503)
+        self.assertEqual(status, 200)
         self.assertEqual(content_type, JSON_TYPE)
-        error = json.loads(body)["error"]
-        self.assertIn("isn't built yet", error)
-        self.assertIn("no Verdicts", error)
-        self.assertNotIn(DATA_SOURCE, error)
-        self.assertNotIn("=", error)
+        rows = json.loads(body)["rows"]
+        self.assertEqual([row["team"] for row in rows], ["BOS"])
+        for row in rows:
+            self.assertEqual(set(row), {"team", "verdict", "detail", "next_game", "opponent",
+                                        "highlights", "logo", "pre_game_line"})
         status, content_type, body = self.respond_as(
             "free-mix", "/catchup?teams=BOS&period=4th&minutes=5&seconds=0", get)
         self.assertEqual(status, 503)
@@ -3026,11 +3026,7 @@ class DataSourceTest(unittest.TestCase):
         status, content_type, body = self.respond_as("free-mix", "/?teams=BOS", get)
         self.assertEqual(status, 200)
         self.assertEqual(content_type, HTML_TYPE)
-        notice = page_notice(body.decode())
-        self.assertIn("isn't built yet", notice)
-        self.assertIn("no Verdicts", notice)
-        self.assertNotIn(DATA_SOURCE, notice)
-        self.assertNotIn("=", notice)
+        self.assertEqual(sorted(cards(body.decode())), ["BOS"])
         self.assertEqual(asked, [])
 
     def test_an_unknown_data_source_answers_in_plain_fan_words(self):
@@ -3121,11 +3117,13 @@ class FreeMixTeamsOnlyTest(unittest.TestCase):
         self.assertEqual(sorted(cards(page)), ["BOS"])
         self.assertNotIn("Luka Doncic", words(page))
 
-    def test_a_saved_tracked_player_does_not_break_the_rows_refusal(self):
+    def test_a_saved_tracked_player_is_ignored_on_the_rows(self):
         status, content_type, body = self.respond_as(
             "free-mix", "/rows?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20")
-        self.assertEqual(status, 503)
+        self.assertEqual(status, 200)
         self.assertEqual(content_type, JSON_TYPE)
+        rows = json.loads(body)["rows"]
+        self.assertEqual([row["team"] for row in rows], ["BOS"])
 
     def test_a_phone_tracking_only_a_player_opens_team_setup(self):
         page = self.free_mix_page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20")

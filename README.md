@@ -52,8 +52,14 @@ data source.
 
 The server reads the `RADIOSILENCE_DATA_SOURCE` environment variable, which defaults to `espn`. Set it to
 `free-mix` to name the $0 mix (balldontlie's free tier for live score and clock plus The Odds API's free
-tier for the pre-game line). That backend has not landed yet, so a server set to `free-mix` says so plainly
-and shows no Verdicts, rather than quietly reading ESPN.
+tier for the pre-game line). On the free mix the server polls balldontlie once per cycle for tonight's
+games, keeps a record of each game's score and clock as it goes, and judges each followed team with the
+same Presets; a record starts when the server first sees a game, so a server started mid-game judges from
+what it has. The free tier allows 5 requests a minute, so the league answer is cached and the server backs
+off when refused.
+
+Set `RADIOSILENCE_BALLDONTLIE_API_KEY` to your own free balldontlie key. A copy without a key asks
+balldontlie for nothing and shows no Verdicts on the free mix.
 
 Every copy reads each team's Pre-Game Line from The Odds API, so set `RADIOSILENCE_ODDS_API_KEY` to your own
 free key. A copy without a key shows no line and asks The Odds API for nothing; the rest of the card still
