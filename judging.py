@@ -260,11 +260,21 @@ def espn_abbreviations(get):
 
 def espn_logos(get):
     """ESPN's logo URL for each NBA team by abbreviation, from the same listing espn_abbreviations
-    reads. A team with no logo listed gets None, so the page simply shows no badge."""
+    reads. The page sits on a dark card, so each team's logo is the variant made for dark
+    backgrounds: the listed logo whose rel includes "dark" (500-dark). A team with no dark logo
+    listed falls back to its default logo, and a team with no logo listed gets None, so the page
+    simply shows no badge."""
     listing = get(TEAM_LIST)
-    return {team["team"]["abbreviation"]: ((team["team"].get("logos") or [{}])[0] or {}).get("href")
-            for sport in listing["sports"]
-            for league in sport["leagues"] for team in league["teams"]}
+    logos = {}
+    for sport in listing["sports"]:
+        for league in sport["leagues"]:
+            for team in league["teams"]:
+                entries = team["team"].get("logos") or []
+                dark = next((entry.get("href") for entry in entries
+                             if "dark" in (entry.get("rel") or [])), None)
+                logos[team["team"]["abbreviation"]] = dark or ((entries[0] or {}).get("href")
+                                                                      if entries else None)
+    return logos
 
 
 def team_key(name):

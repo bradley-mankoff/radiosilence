@@ -39,15 +39,22 @@ NBA_TEAMS = ["ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS"
 
 
 def logo_for(abbreviation):
-    """The logo URL ESPN's teams endpoint lists for `abbreviation`."""
+    """The dark-background logo URL ESPN's teams endpoint lists for `abbreviation`."""
+    return f"https://a.espncdn.com/i/teamlogos/nba/500-dark/{abbreviation.lower()}.png"
+
+
+def default_logo_for(abbreviation):
+    """The default-background logo URL ESPN's teams endpoint lists for `abbreviation`."""
     return f"https://a.espncdn.com/i/teamlogos/nba/500/{abbreviation.lower()}.png"
 
 
 def team_list(abbreviations):
-    """ESPN's teams endpoint: every NBA team, with the abbreviation ESPN uses for it and its logo."""
+    """ESPN's teams endpoint: every NBA team, with the abbreviation ESPN uses for it and its logos,
+    the default variant and the dark-background variant the card badges."""
     return {"sports": [{"leagues": [{"teams": [
         {"team": {"abbreviation": abbreviation, "displayName": abbreviation,
-                   "logos": [{"href": logo_for(abbreviation)}]}}
+                   "logos": [{"href": default_logo_for(abbreviation), "rel": ["full", "default"]},
+                               {"href": logo_for(abbreviation), "rel": ["full", "dark"]}]}}
         for abbreviation in abbreviations]}]}]}
 
 
@@ -526,6 +533,20 @@ def team_roster(team, players):
 class JudgingTest(unittest.TestCase):
     def test_espn_logos_maps_abbreviations_to_logo_urls(self):
         self.assertEqual(espn_logos(espn({})), {abbr: logo_for(abbr) for abbr in NBA_TEAMS})
+
+    def test_espn_logos_prefers_the_dark_background_variant(self):
+        listing = {"sports": [{"leagues": [{"teams": [
+            {"team": {"abbreviation": "UTAH", "displayName": "Utah",
+                       "logos": [{"href": default_logo_for("UTAH"), "rel": ["full", "default"]},
+                                   {"href": logo_for("UTAH"), "rel": ["full", "dark"]}]}}]}]}]}
+        self.assertEqual(espn_logos(espn({TEAM_LIST: listing}))["UTAH"], logo_for("UTAH"))
+
+    def test_espn_logos_falls_back_to_the_default_logo_when_no_dark_one_is_listed(self):
+        listing = {"sports": [{"leagues": [{"teams": [
+            {"team": {"abbreviation": "UTAH", "displayName": "Utah",
+                       "logos": [{"href": default_logo_for("UTAH"), "rel": ["full", "default"]}]}}]}]}]}
+        self.assertEqual(espn_logos(espn({TEAM_LIST: listing}))["UTAH"],
+                         default_logo_for("UTAH"))
 
     def test_one_row_per_team_for_the_night(self):
         rows = {row["team"]: row for row in judge(
@@ -1966,7 +1987,8 @@ class PageTest(PageServing):
     def test_an_opponent_without_a_logo_keeps_its_abbreviation_as_text(self):
         listing = {"sports": [{"leagues": [{"teams": [
             {"team": {"abbreviation": abbr, "displayName": abbr,
-                       "logos": [] if abbr == "MIA" else [{"href": logo_for(abbr)}]}}
+                       "logos": [] if abbr == "MIA"
+                       else [{"href": logo_for(abbr), "rel": ["full", "dark"]}]}}
             for abbr in NBA_TEAMS]}]}]}
         responses = {**night(), TEAM_LIST: listing}
         card = cards(self.page("/?teams=IND&presets=blow", get=espn(responses)))["IND"]
@@ -1976,7 +1998,8 @@ class PageTest(PageServing):
     def test_a_preview_without_a_logo_keeps_its_abbreviation_as_text(self):
         listing = {"sports": [{"leagues": [{"teams": [
             {"team": {"abbreviation": abbr, "displayName": abbr,
-                       "logos": [] if abbr == "HOU" else [{"href": logo_for(abbr)}]}}
+                       "logos": [] if abbr == "HOU"
+                       else [{"href": logo_for(abbr), "rel": ["full", "dark"]}]}}
             for abbr in NBA_TEAMS]}]}]}
         responses = {**night(), TEAM_LIST: listing}
         card = cards(self.page("/?teams=DAL", get=espn(responses)))["DAL"]
