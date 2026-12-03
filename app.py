@@ -373,7 +373,8 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
     recorded score and clock, or a detail when no game has started.
 
     The free mix has no plays and no in-game player stats, so only the fan's Presets judge, teams only.
-    Every row carries no logo, so the card shows the team's name as text, and the game's Pre-Game Line in
+    Every row for a team the league knows carries its badge from the NBA's own image server, so the
+    card shows no name as text, and the game's Pre-Game Line in
     words, or None. A started game's row keeps its opponent for as long as its Verdict, until midnight. A
     game scheduled for tonight that has not tipped off says so; the full Next-game preview belongs to
     radiosilence-0kr.5, so until then the card names only the opponent and the Pre-Game Line, neither of
@@ -390,11 +391,12 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
             line = row(group.name, detail="That game hasn't started yet.",
                        opponent=freemix_opponent_of(pre, abbreviation))
             line["highlights"] = highlights.waiting()
-            line["logo"] = None
+            line["logo"] = freemix.nba_logo(abbreviation)
             line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(pre)
                                        if pre_game_lines is not None else None)
             return line
-        return {**row(group.name, detail="No more games scheduled."), "logo": None,
+        return {**row(group.name, detail="No more games scheduled."),
+                "logo": freemix.nba_logo(abbreviation),
                 "pre_game_line": None, "highlights": highlights.waiting()}
     history.observe([game])
     moments = history.for_game(game["id"])
@@ -402,7 +404,7 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
     line = row(group.name, game_verdict=game_verdict, detail=detail,
                opponent=freemix_opponent_of(game, abbreviation))
     line["highlights"] = highlights.waiting()
-    line["logo"] = None
+    line["logo"] = freemix.nba_logo(abbreviation)
     line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(game)
                                if pre_game_lines is not None else None)
     return line
@@ -425,7 +427,8 @@ def freemix_judged_rows(picks, now, board, history, pre_game_lines=None):
         # A copy without a key asks balldontlie for nothing, so no Verdicts: each card carries the
         # source notice instead of claiming nothing is scheduled.
         notice = source_notice(FREE_MIX_SOURCE)
-        return [{**row(group.name, detail=notice), "logo": None, "pre_game_line": None,
+        return [{**row(group.name, detail=notice), "logo": freemix.nba_logo(group.abbreviation),
+                 "pre_game_line": None,
                  "highlights": highlights.waiting()} if group.abbreviation
                 else freemix_unknown_row(group.name) for group in groups]
     games = board.games_for(today) if board is not None else []

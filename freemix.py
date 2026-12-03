@@ -30,6 +30,30 @@ BALLDONTLIE_TO_ESPN = {"GSW": "GS", "NOP": "NO", "NYK": "NY", "SAS": "SA", "UTA"
                        "WAS": "WSH"}
 ESPN_TO_BALLDONTLIE = {espn: balldontlie for balldontlie, espn in BALLDONTLIE_TO_ESPN.items()}
 
+# The league's own team ids, by the ESPN abbreviation the rows judge by, for the badge the card shows.
+# Team logos are NBA and team trademarks: fine for the Boss-only copy, but the App Store epic
+# (radiosilence-lww) revisits them before a public launch.
+NBA_TEAM_IDS = {
+    "ATL": 1610612737, "BOS": 1610612738, "BKN": 1610612751, "CHA": 1610612766,
+    "CHI": 1610612741, "CLE": 1610612739, "DAL": 1610612742, "DEN": 1610612743,
+    "DET": 1610612765, "GS": 1610612744, "HOU": 1610612745, "IND": 1610612754,
+    "LAC": 1610612746, "LAL": 1610612747, "MEM": 1610612763, "MIA": 1610612748,
+    "MIL": 1610612749, "MIN": 1610612750, "NO": 1610612740, "NY": 1610612752,
+    "OKC": 1610612760, "ORL": 1610612753, "PHI": 1610612755, "PHX": 1610612756,
+    "POR": 1610612757, "SAC": 1610612758, "SA": 1610612759, "TOR": 1610612761,
+    "UTAH": 1610612762, "WSH": 1610612764,
+}
+
+
+def nba_logo(abbreviation):
+    """The team's badge from the NBA's own image server, by NBA team id, or None for a team the
+    league's list does not know. The free-mix copy never reads ESPN, so its badge cannot come from
+    there; a team with no badge keeps its abbreviation as text on the card."""
+    team_id = NBA_TEAM_IDS.get(canonical(abbreviation))
+    if team_id is None:
+        return None
+    return f"https://cdn.nba.com/logos/nba/{team_id}/primary/L/logo.svg"
+
 # balldontlie not answering (including a 429 refusal, which arrives as HTTPError, an OSError),
 # or answering with bad JSON.
 UNREACHABLE = (OSError, ValueError)
