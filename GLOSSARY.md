@@ -39,7 +39,7 @@ The Verdict for a game the fan's Presets cannot judge yet: not enough of the gam
 the answer waits for the final.
 
 **Reading**:
-One win-probability value that ESPN publishes after a play.
+One win-probability value for a moment of a game: a value ESPN publishes after a play, or a value our own model works out from the score, the time left and the Pre-Game Line. On the free mix each poll's score and clock becomes a Reading through our own model, so the same Presets judge from the record the server has seen.
 _Avoid_: data point, sample, tick
 
 **Stay away line**:

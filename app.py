@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import highlights
+import freemix
 import page
 import players
 import pre_game_line
@@ -41,7 +42,7 @@ TEAM_LIST_SECONDS = 24 * 60 * 60  # ESPN's team list changes only between season
 PORT = int(os.environ.get("PORT", "8765"))
 
 # The server setting naming where game data comes from. ESPN's terms allow personal, noncommercial use only,
-# so ESPN is the default for one person's own copy; a hosted copy selects the $0 mix once its backend lands.
+# so ESPN is the default for one person's own copy; a hosted copy selects the $0 mix.
 DATA_SOURCE = "RADIOSILENCE_DATA_SOURCE"
 ESPN_SOURCE = "espn"
 FREE_MIX_SOURCE = "free-mix"
@@ -150,7 +151,7 @@ def source_notice(source):
     The words speak to the fan and never name the server setting or its value: whoever runs the server
     finds `RADIOSILENCE_DATA_SOURCE` in the README instead."""
     if source == FREE_MIX_SOURCE:
-        return "This copy isn't built yet, so it has no Verdicts to show."
+        return "This copy isn't set up yet, so it has no Verdicts to show."
     return "This copy isn't set up yet, so it has no Verdicts to show."
 
 
@@ -343,6 +344,93 @@ def team_row(group, today, today_games, get, fan, highlights, logos, words):
     return line
 
 
+def freemix_unknown_row(name):
+    """The row for a name balldontlie lists no NBA team by, made without any games request for it."""
+    return row(name, detail=f"balldontlie doesn't list an NBA team called {name}.")
+
+
+def freemix_opponent_of(game, abbreviation):
+    """The started game's opponent for the team named `abbreviation`: its abbreviation as the setup chips
+    use, and whether our team is home. Only those two, so the row says nothing about whether the game is
+    over."""
+    wanted = freemix.canonical(abbreviation)
+    home, away = freemix.home_abbreviation(game), freemix.away_abbreviation(game)
+    ours_home = freemix.canonical(home) == wanted
+    opponent = away if ours_home else home
+    return {"opponent": freemix.BALLDONTLIE_TO_ESPN.get(opponent, opponent), "home": ours_home}
+
+
+def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=None):
+    """One row for `group`'s team on the Game day `today` from balldontlie's games: its Verdict from the
+    recorded score and clock, or a detail when no game has started.
+
+    The free mix has no plays and no in-game player stats, so only the fan's Presets judge, teams only.
+    Every row carries no logo, so the card shows the team's name as text, and the game's Pre-Game Line in
+    words, or None. A started game's row keeps its opponent for as long as its Verdict, until midnight."""
+    abbreviation = group.abbreviation
+    game = next((game for game in today_games
+                 if freemix.state_of(game) != "pre" and freemix.involves(game, abbreviation)), None)
+    if game is None:
+        return {**row(group.name, detail="No more games scheduled."), "logo": None,
+                "pre_game_line": None, "highlights": highlights.waiting()}
+    history.observe([game])
+    moments = history.for_game(game["id"])
+    game_verdict, detail = freemix.judge_game(game, moments, abbreviation, fan, pre_game_lines)
+    line = row(group.name, game_verdict=game_verdict, detail=detail,
+               opponent=freemix_opponent_of(game, abbreviation))
+    line["highlights"] = highlights.waiting()
+    line["logo"] = None
+    line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(game)
+                               if pre_game_lines is not None else None)
+    return line
+
+
+def freemix_judged_rows(picks, now, board, history, pre_game_lines=None):
+    """One row per followed team on `now`'s Game day from balldontlie's free tier, each judged by the
+    fan's Presets with the shipped Judge from and Freeze at.
+
+    `board` gives the league's games for the day (one cached answer per cycle) and `history` keeps each
+    game's recorded score and clock. ESPN is never read. A tracked player still saved on the phone is
+    ignored, so only teams decide."""
+    today = now.date()
+    if pre_game_lines is not None:
+        pre_game_lines.refresh(now)
+    games = board.games_for(today) if board is not None else []
+    today_games = [game for game in games
+                   if isinstance(game, dict) and _freemix_day(game) == today]
+    history.observe(today_games)
+    groups = row_groups(picks._replace(following=()), set(TEAMS_ONLY_TEAMS))
+    if not any(group.abbreviation for group in groups):
+        return [freemix_unknown_row(group.name) for group in groups]
+    return [freemix_team_row(group, today, today_games, history, picks.fan, pre_game_lines)
+            if group.abbreviation else freemix_unknown_row(group.name) for group in groups]
+
+
+def _freemix_day(game):
+    """The Game day of balldontlie's `game`, or None when it names no day."""
+    try:
+        return freemix.game_day(game)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def freemix_root_page(query, now, board, history, pre_game_lines=None):
+    """The page at `/` for `query` on the free mix: setup, or one card per followed team.
+
+    Setup offers teams and Presets only, with no player search and no tracked-player controls. Cards carry
+    no I'm watching button, and ESPN is never read."""
+    params = parse_qs(query)
+    picks = picks_from_query(params)._replace(following=())
+    catchup_team = params.get("catchup", [""])[0].strip().upper()
+    if catchup_team:
+        return page.catchup_notice(picks, CATCHUP_REFUSAL)
+    showing_setup = "setup" in params or not picks.teams
+    if showing_setup:
+        return page.setup_screen(list(TEAMS_ONLY_TEAMS), picks, players_offered=False)
+    return page.list_screen(freemix_judged_rows(picks, now, board, history, pre_game_lines), picks,
+                            catchup_offered=False)
+
+
 def judged_rows(picks, now, get, reels=None, pre_game_lines=None):
     """One row per followed team on `now`'s Game day, each judged by the fan's Presets and every tracked
     player on it.
@@ -424,12 +512,14 @@ def catchup_answer(params, now, get):
         return json_answer(400, {"error": str(error)})
 
 
-def respond(path, now, get, reels=None, pre_game_lines=None):
+def respond(path, now, get, reels=None, pre_game_lines=None, freemix_board=None, freemix_history=None):
     """Return (status, content type, body bytes) for a GET of `path`.
 
     `now` sets the Game day, `get` returns ESPN's JSON for a URL (the server passes a Cached fetch), and
     `reels` finds each started game's highlights button (the server passes the Highlights cache), and
-    `pre_game_lines` gives each game's Pre-Game Line in words (the server passes the PreGameLines). A data
+    `pre_game_lines` gives each game's Pre-Game Line in words (the server passes the PreGameLines). With
+    the free mix selected, `freemix_board` gives the league's balldontlie games and `freemix_history` keeps
+    each game's recorded score and clock (the server passes its shared pair); ESPN is never read. A data
     source this build cannot read gets its notice, and ESPN is never read in its place.
     """
     url = urlsplit(path)
@@ -437,9 +527,25 @@ def respond(path, now, get, reels=None, pre_game_lines=None):
     notice = None if source == ESPN_SOURCE else source_notice(source)
     if url.path == "/presets":
         return json_answer(200, presets.definitions())
-    if notice and url.path in ("/players", "/rows", "/catchup"):
-        if teams_only() and url.path in TEAMS_ONLY_REFUSALS:
+    if teams_only():
+        if url.path in TEAMS_ONLY_REFUSALS:
             return json_answer(503, {"error": TEAMS_ONLY_REFUSALS[url.path]})
+        if url.path == "/rows":
+            picks = picks_from_query(parse_qs(url.query))
+            rows = freemix_judged_rows(picks, now,
+                                        freemix_board if freemix_board is not None else FREEMIX_BOARD,
+                                        freemix_history if freemix_history is not None else FREEMIX_HISTORY,
+                                        pre_game_lines if pre_game_lines is not None else PRE_GAME_LINES)
+            return json_answer(200, {"rows": rows})
+        if url.path == "/catchup":
+            return json_answer(503, {"error": CATCHUP_REFUSAL})
+        if url.path == "/":
+            return 200, HTML_TYPE, freemix_root_page(
+                url.query, now,
+                freemix_board if freemix_board is not None else FREEMIX_BOARD,
+                freemix_history if freemix_history is not None else FREEMIX_HISTORY,
+                pre_game_lines if pre_game_lines is not None else PRE_GAME_LINES).encode()
+    if notice and url.path in ("/players", "/rows", "/catchup"):
         return json_answer(503, {"error": notice})
     if url.path == "/players":
         try:
@@ -472,6 +578,10 @@ CACHE = Cached(fetch)
 HIGHLIGHTS = highlights.Highlights(lambda: fetch_page(highlights.PLAYLIST), oembed)
 # Every copy reads its Pre-Game Line from The Odds API with its own key; an empty key shows no line.
 PRE_GAME_LINES = pre_game_line.PreGameLines(os.environ.get(pre_game_line.KEY_SETTING, "").strip(), fetch)
+# The free mix's league board and each game's recorded score and clock, shared by every request.
+FREEMIX_BOARD = freemix.Board(os.environ.get(freemix.KEY_SETTING, "").strip(),
+                              lambda url: freemix.fetch_games(url, os.environ.get(freemix.KEY_SETTING, "").strip()))
+FREEMIX_HISTORY = freemix.History()
 
 
 class Handler(BaseHTTPRequestHandler):

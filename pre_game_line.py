@@ -52,6 +52,35 @@ def named(team, odds_name):
     return odds_name == team["displayName"] or odds_name.endswith(" " + team["shortDisplayName"])
 
 
+def balldontlie_named(team, odds_name):
+    """Whether balldontlie's `team` is the team The Odds API calls `odds_name`: its full name, or the name ending
+    in its nickname, so "Los Angeles Clippers" matches balldontlie's full_name of the same words."""
+    return odds_name == team.get("full_name") or odds_name.endswith(" " + (team.get("name") or ""))
+
+
+def balldontlie_sides(game):
+    """The two teams' dicts in balldontlie's `game`."""
+    return [game.get("home_team") or {}, game.get("visitor_team") or {}]
+
+
+def balldontlie_line_words(line, game):
+    """The Pre-Game Line in words for balldontlie's `game`: the favorite's abbreviation as balldontlie spells
+    it, then its spread as a negative number ("POR -4.5", "POR -4"), or EVEN for a zero line."""
+    if line.favorite is None:
+        return EVEN
+    favorite = next(team for team in balldontlie_sides(game) if balldontlie_named(team, line.favorite))
+    return f"{favorite['abbreviation']} -{line.margin:g}"
+
+
+def balldontlie_spread_home(line, game):
+    """The Pre-Game Line in points from the home side for balldontlie's `game`: negative when the home team
+    is favored, None for an even line, which counts as a toss-up."""
+    if line.favorite is None:
+        return None
+    home = game.get("home_team") or {}
+    return -line.margin if balldontlie_named(home, line.favorite) else line.margin
+
+
 def sides(event):
     """The two competitors' teams in ESPN's `event`."""
     return [side["team"] for side in event["competitions"][0]["competitors"]]
@@ -114,4 +143,36 @@ class PreGameLines:
         for line in kept:
             if line.day == day and all(any(named(team, name) for team in sides(event)) for name in line.teams):
                 return line_words(line, event)
+        return None
+
+    def words_for_balldontlie(self, game):
+        """The Pre-Game Line in words for balldontlie's `game`, or None when no line was kept for it."""
+        from freemix import game_day as freemix_day
+        with self.lock:
+            kept = list(self.taken.values())
+        try:
+            day = freemix_day(game)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+        sides = balldontlie_sides(game)
+        for line in kept:
+            if line.day == day and all(any(balldontlie_named(team, name) for team in sides)
+                                       for name in line.teams):
+                return balldontlie_line_words(line, game)
+        return None
+
+    def spread_for_balldontlie(self, game):
+        """The Pre-Game Line in points from the home side for balldontlie's `game`, or None without one."""
+        from freemix import game_day as freemix_day
+        with self.lock:
+            kept = list(self.taken.values())
+        try:
+            day = freemix_day(game)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+        sides = balldontlie_sides(game)
+        for line in kept:
+            if line.day == day and all(any(balldontlie_named(team, name) for team in sides)
+                                       for name in line.teams):
+                return balldontlie_spread_home(line, game)
         return None
