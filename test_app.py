@@ -1732,6 +1732,12 @@ def setup_form(page):
     return page_form(page, "setup")
 
 
+def page_notice(page):
+    """The words of the page's notice, or "" when it carries none."""
+    match = re.search(r'<p class="notice">(.*?)</p>', page, re.S)
+    return words(match.group(1)) if match else ""
+
+
 def player_panel(page, player_id):
     """The setup form's controls for the tracked player `player_id`, as markup."""
     return re.search(rf'<section class="group" data-player-checks="{re.escape(player_id)}">(.*?)</section>',
@@ -2945,9 +2951,10 @@ class DataSourceTest(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertEqual(content_type, JSON_TYPE)
         error = json.loads(body)["error"]
-        self.assertIn("$0 mix", error)
-        self.assertIn("isn't built", error)
-        self.assertIn(DATA_SOURCE, error)
+        self.assertIn("isn't built yet", error)
+        self.assertIn("no Verdicts", error)
+        self.assertNotIn(DATA_SOURCE, error)
+        self.assertNotIn("=", error)
         status, content_type, body = self.respond_as(
             "free-mix", "/catchup?teams=BOS&period=4th&minutes=5&seconds=0", get)
         self.assertEqual(status, 503)
@@ -2962,7 +2969,37 @@ class DataSourceTest(unittest.TestCase):
         status, content_type, body = self.respond_as("free-mix", "/?teams=BOS", get)
         self.assertEqual(status, 200)
         self.assertEqual(content_type, HTML_TYPE)
-        self.assertIn("$0 mix", words(body.decode()))
+        notice = page_notice(body.decode())
+        self.assertIn("isn't built yet", notice)
+        self.assertIn("no Verdicts", notice)
+        self.assertNotIn(DATA_SOURCE, notice)
+        self.assertNotIn("=", notice)
+        self.assertEqual(asked, [])
+
+    def test_an_unknown_data_source_answers_in_plain_fan_words(self):
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            raise AssertionError(f"the server read {url} for a data source it cannot use")
+
+        status, content_type, body = self.respond_as("zzz-unknown", "/rows?teams=BOS", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        error = json.loads(body)["error"]
+        self.assertIn("no Verdicts", error)
+        self.assertNotIn(DATA_SOURCE, error)
+        self.assertNotIn("zzz-unknown", error)
+        self.assertNotIn("=", error)
+
+        status, content_type, body = self.respond_as("zzz-unknown", "/?setup=1", get)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, HTML_TYPE)
+        notice = page_notice(body.decode())
+        self.assertIn("no Verdicts", notice)
+        self.assertNotIn(DATA_SOURCE, notice)
+        self.assertNotIn("zzz-unknown", notice)
+        self.assertNotIn("=", notice)
         self.assertEqual(asked, [])
 
 

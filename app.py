@@ -145,12 +145,13 @@ TEAMS_ONLY_TEAMS = ("ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET
 
 
 def source_notice(source):
-    """The phone's words for a data source this build cannot read, so ESPN is never read in its place."""
+    """The phone's words for a data source this build cannot read, so ESPN is never read in its place.
+
+    The words speak to the fan and never name the server setting or its value: whoever runs the server
+    finds `RADIOSILENCE_DATA_SOURCE` in the README instead."""
     if source == FREE_MIX_SOURCE:
-        return ("This copy asks for the $0 mix, which isn't built yet, so it has no Verdicts to show. "
-                f"Start it with {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
-    return (f"This copy asks for the {source} data source, which it doesn't know. "
-            f"Use {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
+        return "This copy isn't built yet, so it has no Verdicts to show."
+    return "This copy isn't set up yet, so it has no Verdicts to show."
 
 
 # The teams-only copy's plain words for what the free mix cannot give: no plays to rebuild the catch-up
