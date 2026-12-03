@@ -46,6 +46,17 @@ _CLOCK = re.compile(r"(\d+)\s*:\s*(\d+(?:\.\d+)?)")
 _BARE_SECONDS = re.compile(r"^\s*\d+(?:\.\d+)?\s*$")
 
 
+def _clock_parts(text):
+    """(minutes, seconds) from the M:SS in `text`, or None when it holds none."""
+    match = _CLOCK.search(text)
+    if not match:
+        return None
+    try:
+        return int(match.group(1)), float(match.group(2))
+    except ValueError:
+        return None
+
+
 def clock_seconds(clock):
     """Seconds left in the period from balldontlie's `time`, such as "3:44".
 
@@ -56,12 +67,10 @@ def clock_seconds(clock):
     if clock is None:
         return 0
     text = str(clock).strip()
-    match = _CLOCK.search(text)
-    if match:
-        try:
-            return int(match.group(1)) * 60 + float(match.group(2))
-        except ValueError:
-            return 0
+    parts = _clock_parts(text)
+    if parts is not None:
+        minutes, seconds = parts
+        return minutes * 60 + seconds
     if _BARE_SECONDS.match(text):
         try:
             return float(text)
@@ -79,13 +88,9 @@ def normalize_clock(clock):
     if clock is None:
         return "0:00"
     text = str(clock).strip()
-    match = _CLOCK.search(text)
-    if match:
-        try:
-            minutes = int(match.group(1))
-            seconds = float(match.group(2))
-        except ValueError:
-            return "0:00"
+    parts = _clock_parts(text)
+    if parts is not None:
+        minutes, seconds = parts
         if seconds.is_integer():
             return f"{minutes}:{int(seconds):02d}"
         return f"{minutes}:{seconds:04.1f}"
@@ -169,11 +174,6 @@ def involves(game, abbreviation):
     """Whether balldontlie's `game` involves the team the fan names `abbreviation`, in either spelling."""
     wanted = canonical(abbreviation)
     return wanted and wanted in (canonical(home_abbreviation(game)), canonical(away_abbreviation(game)))
-
-
-def started_games(games, abbreviation):
-    """Every game in `games` in which the team named `abbreviation` has tipped off."""
-    return [game for game in games if state_of(game) != "pre" and involves(game, abbreviation)]
 
 
 def fetch_games(url, key):
@@ -272,12 +272,6 @@ class History:
             return list(self.moments.get(game_id, []))
 
 
-def snapshot_spread_home(game, spread):
-    """The Pre-Game Line in points from the home side for balldontlie's `game`: negative when the home team
-    is favored, None for an even line or no line, which counts as a toss-up."""
-    return spread
-
-
 def summary_for(game, moments, spread_home=None):
     """An ESPN-shaped summary for balldontlie's `game` from its recorded `moments`, for judging.verdict.
 
@@ -302,27 +296,17 @@ def summary_for(game, moments, spread_home=None):
              for i, snapshot in enumerate(moments)]
     readings = [{"playId": str(i),
                  "homeWinPercentage": home_win_chance(snapshot["lead"], snapshot["remaining"],
-                                                      snapshot_spread_home(game, spread_home))}
+                                                      spread_home)}
                 for i, snapshot in enumerate(moments)]
     return {"header": {"competitions": [{"status": {"type": {"state": state_of(game)}},
                                          "competitors": competitors}]},
             "plays": plays, "winprobability": readings}
 
 
-def game_spread_home(game, pre_game_lines=None):
-    """The Pre-Game Line in points from the home side for balldontlie's `game`, or None without one."""
-    if pre_game_lines is None:
-        return None
-    try:
-        return pre_game_lines.spread_for_balldontlie(game)
-    except AttributeError:
-        return None
-
-
 def judge_game(game, moments, abbreviation, fan, pre_game_lines=None):
     """The (verdict, detail) for the team named `abbreviation` in balldontlie's started `game`, judged from
     its recorded `moments` with the fan's Presets."""
-    spread = game_spread_home(game, pre_game_lines)
+    spread = pre_game_lines.spread_for_balldontlie(game) if pre_game_lines is not None else None
     summary = summary_for(game, moments, spread)
     espn_abbreviation = canonical(abbreviation)
     return verdict(summary, espn_abbreviation, fan)

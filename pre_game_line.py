@@ -81,6 +81,21 @@ def balldontlie_spread_home(line, game):
     return -line.margin if balldontlie_named(home, line.favorite) else line.margin
 
 
+def line_for_balldontlie(kept, game):
+    """The kept Odds API line for balldontlie's `game`, or None when no line was kept for it."""
+    from freemix import game_day as freemix_day
+    try:
+        day = freemix_day(game)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    sides = balldontlie_sides(game)
+    for line in kept:
+        if line.day == day and all(any(balldontlie_named(team, name) for team in sides)
+                                   for name in line.teams):
+            return line
+    return None
+
+
 def sides(event):
     """The two competitors' teams in ESPN's `event`."""
     return [side["team"] for side in event["competitions"][0]["competitors"]]
@@ -147,32 +162,18 @@ class PreGameLines:
 
     def words_for_balldontlie(self, game):
         """The Pre-Game Line in words for balldontlie's `game`, or None when no line was kept for it."""
-        from freemix import game_day as freemix_day
         with self.lock:
             kept = list(self.taken.values())
-        try:
-            day = freemix_day(game)
-        except (AttributeError, KeyError, TypeError, ValueError):
+        line = line_for_balldontlie(kept, game)
+        if line is None:
             return None
-        sides = balldontlie_sides(game)
-        for line in kept:
-            if line.day == day and all(any(balldontlie_named(team, name) for team in sides)
-                                       for name in line.teams):
-                return balldontlie_line_words(line, game)
-        return None
+        return balldontlie_line_words(line, game)
 
     def spread_for_balldontlie(self, game):
         """The Pre-Game Line in points from the home side for balldontlie's `game`, or None without one."""
-        from freemix import game_day as freemix_day
         with self.lock:
             kept = list(self.taken.values())
-        try:
-            day = freemix_day(game)
-        except (AttributeError, KeyError, TypeError, ValueError):
+        line = line_for_balldontlie(kept, game)
+        if line is None:
             return None
-        sides = balldontlie_sides(game)
-        for line in kept:
-            if line.day == day and all(any(balldontlie_named(team, name) for team in sides)
-                                       for name in line.teams):
-                return balldontlie_spread_home(line, game)
-        return None
+        return balldontlie_spread_home(line, game)
