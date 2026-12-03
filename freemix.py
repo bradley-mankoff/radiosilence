@@ -43,6 +43,7 @@ def canonical(abbreviation):
 
 
 _CLOCK = re.compile(r"(\d+)\s*:\s*(\d+(?:\.\d+)?)")
+_BARE_SECONDS = re.compile(r"^\s*\d+(?:\.\d+)?\s*$")
 
 
 def clock_seconds(clock):
@@ -50,16 +51,51 @@ def clock_seconds(clock):
 
     A blank, missing or "Final" clock has nothing left in its period. The minutes and seconds are read
     wherever they sit in the text, so words around the time ("Q4 2:30") still count: the live clock's
-    exact words are still unconfirmed, and only a M:SS in the text counts as time left."""
+    exact words are still unconfirmed, and only a M:SS in the text counts as time left. A bare seconds
+    clock ("45.2", the way the last minute shows) counts as that many seconds."""
     if clock is None:
         return 0
-    match = _CLOCK.search(str(clock).strip())
-    if not match:
-        return 0
-    try:
-        return int(match.group(1)) * 60 + float(match.group(2))
-    except ValueError:
-        return 0
+    text = str(clock).strip()
+    match = _CLOCK.search(text)
+    if match:
+        try:
+            return int(match.group(1)) * 60 + float(match.group(2))
+        except ValueError:
+            return 0
+    if _BARE_SECONDS.match(text):
+        try:
+            return float(text)
+        except ValueError:
+            return 0
+    return 0
+
+
+def normalize_clock(clock):
+    """M:SS the rows can read, from balldontlie's `time` with any words around it.
+
+    judging.seconds_left reads only M:SS or bare seconds, so the stored snapshot keeps the
+    normalized form ("Q4 2:30" becomes "2:30" without its words): a clock with nothing
+    readable in it becomes "0:00", counting its period as played."""
+    if clock is None:
+        return "0:00"
+    text = str(clock).strip()
+    match = _CLOCK.search(text)
+    if match:
+        try:
+            minutes = int(match.group(1))
+            seconds = float(match.group(2))
+        except ValueError:
+            return "0:00"
+        if seconds.is_integer():
+            return f"{minutes}:{int(seconds):02d}"
+        return f"{minutes}:{seconds:04.1f}"
+    if _BARE_SECONDS.match(text):
+        try:
+            float(text)
+            return text
+        except ValueError:
+            return "0:00"
+    return "0:00"
 
 
 def elapsed_for(period, clock):
@@ -100,10 +136,7 @@ def safe_score(value):
 
 def lead_for(game):
     """The home team's points ahead in balldontlie's `game`, negative when behind."""
-    try:
-        return int(game.get("home_team_score") or 0) - int(game.get("visitor_team_score") or 0)
-    except (TypeError, ValueError):
-        return 0
+    return safe_score(game.get("home_team_score")) - safe_score(game.get("visitor_team_score"))
 
 
 def state_of(game):
@@ -220,9 +253,9 @@ class History:
                         continue
                     if period <= 0:
                         continue
-                    clock = game.get("time")
+                    clock = normalize_clock(game.get("time"))
                     snapshot = {"period": period,
-                                "clock": clock if clock_seconds(clock) else "0:00",
+                                "clock": clock,
                                 "home": safe_score(game.get("home_team_score")),
                                 "away": safe_score(game.get("visitor_team_score")),
                                 "elapsed": elapsed_for(period, clock),
@@ -255,10 +288,12 @@ def summary_for(game, moments, spread_home=None):
     """
     home = home_abbreviation(game)
     away = away_abbreviation(game)
+    home_score, away_score = safe_score(game.get("home_team_score")), safe_score(
+        game.get("visitor_team_score"))
     competitors = [
-        {"homeAway": "home", "score": str(game.get("home_team_score") or 0),
+        {"homeAway": "home", "score": str(home_score),
          "team": {"abbreviation": BALLDONTLIE_TO_ESPN.get(home, home) if home else home, "id": "home"}},
-        {"homeAway": "away", "score": str(game.get("visitor_team_score") or 0),
+        {"homeAway": "away", "score": str(away_score),
          "team": {"abbreviation": BALLDONTLIE_TO_ESPN.get(away, away) if away else away, "id": "away"}},
     ]
     plays = [{"id": str(i), "period": {"number": snapshot["period"]},

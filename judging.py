@@ -122,16 +122,21 @@ def no_blowout_losses(summary, abbreviation, fan):
 
 
 def game_margins(summary):
-    """(seconds played, home lead) after each play that carries a score, in game time, from 0-0 at tip-off."""
+    """(seconds played, home lead) after each play that carries a score, in game time.
+
+    The first moment is the first scored play the record holds: on the free mix the record starts
+    when the server first sees the game, so time before it never counts as tied."""
     scored = [play for play in summary.get("plays", []) if "homeScore" in play and "awayScore" in play]
-    moments = [(0, 0)] + [(elapsed(play), int(play["homeScore"]) - int(play["awayScore"]))
-                          for play in scored]
+    moments = [(elapsed(play), int(play["homeScore"]) - int(play["awayScore"]))
+               for play in scored]
     return sorted(moments, key=lambda moment: moment[0])
 
 
 def close_games(summary, abbreviation, fan):
     """Over the whole game: a Close ending, or Close along the way for over the share setting."""
     moments = game_margins(summary)
+    if not moments:
+        return NOT_YET
     last_score_at = moments[-1][0]
     if last_score_at <= 0:  # no play has scored yet, so there is no time to share
         return NOT_YET
@@ -140,7 +145,8 @@ def close_games(summary, abbreviation, fan):
     seconds_close_along_the_way = sum(
         later - earlier for (earlier, lead), (later, _) in zip(moments, moments[1:])
         if abs(lead) <= along_points)
-    close_along_the_way = seconds_close_along_the_way / last_score_at > along_share
+    observed = last_score_at - moments[0][0]
+    close_along_the_way = observed > 0 and seconds_close_along_the_way / observed > along_share
     window_start = REGULATION - minutes * 60
     if last_score_at < window_start:  # before the last-minutes window only Close along the way decides
         return FITS if close_along_the_way else DOESNT_FIT

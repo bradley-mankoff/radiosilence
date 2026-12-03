@@ -326,12 +326,30 @@ class RecordedAnswerTest(unittest.TestCase):
 
     def test_a_clock_with_extra_words_still_counts_its_minutes_and_seconds(self):
         # Until the live clock is observed, the clock may carry words around the time ("Q4 2:30");
-        # the minutes and seconds in it still count.
+        # the minutes and seconds in it still count. A bare seconds clock ("45.2", the last
+        # minute) counts as that many seconds rather than as already played.
         self.assertEqual(freemix.clock_seconds("Q4 2:30"), 150)
         self.assertEqual(freemix.clock_seconds("2:30 - 4th Qtr"), 150)
         self.assertEqual(freemix.clock_seconds("6:00"), 360)
+        self.assertEqual(freemix.clock_seconds("45.2"), 45.2)
         self.assertEqual(freemix.clock_seconds("Final"), 0)
         self.assertEqual(freemix.clock_seconds(None), 0)
+
+    def test_a_clock_with_words_around_it_judges_through_the_rows(self):
+        # Words around the time ("Q4 2:30") must not break /rows: the stored moment reads
+        # M:SS, so judging never sees the words.
+        import json
+        history = freemix.History()
+        history.observe([recorded_game(103, RECORDED_HOU, RECORDED_DAL, 50, 48, 2, "Q2 6:00",
+                                        "2nd Qtr", "in_progress", "6:00 - 2nd Qtr")])
+        late = recorded_game(103, RECORDED_HOU, RECORDED_DAL, 100, 80, 4, "Q4 6:00",
+                             "4th Qtr", "in_progress", "6:00 - 4th Qtr")
+        history.observe([late])
+        board = board_for([late])
+        status, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                                   history)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Stay away")
 
     def test_a_score_that_is_not_a_number_never_breaks_the_rows(self):
         # balldontlie's schema says the score is an integer; a bad one still must not turn
@@ -345,6 +363,52 @@ class RecordedAnswerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(json.loads(body)["rows"][0]["verdict"],
                       ("Watch", "Stay away", "Too early to call"))
+
+    def test_a_score_that_is_not_a_number_never_breaks_any_preset(self):
+        # The header carries the game's current score, so every Preset must read the guarded
+        # score: a bad one counts as 0 instead of turning /rows into a 500.
+        import json
+        for preset in ("blow", "close", "high", "wins"):
+            history = freemix.History()
+            if preset == "wins":
+                bad = recorded_game(111, RECORDED_HOU, RECORDED_DAL, "x", 80, 4, "Final",
+                                    "Final", "final", "Final")
+            else:
+                bad = recorded_game(111, RECORDED_HOU, RECORDED_DAL, "x", 80, 4, "6:00",
+                                    "4th Qtr", "in_progress", "6:00 - 4th Qtr")
+            history.observe([bad])
+            board = board_for([bad])
+            status, _, body = self.respond_as_free_mix(f"/rows?teams=DAL&presets={preset}",
+                                                       board, history)
+            self.assertEqual(status, 200, preset)
+            self.assertIn(json.loads(body)["rows"][0]["verdict"],
+                          ("Watch", "Stay away", "Too early to call"), preset)
+
+    def test_close_games_measures_from_the_first_recorded_moment(self):
+        # A server started mid-game judges from what it has: time before the first recorded
+        # moment never counts as tied, so a game first seen in a blowout stays away.
+        import json
+        history = freemix.History()
+        history.observe([recorded_game(112, RECORDED_HOU, RECORDED_DAL, 80, 60, 3, "6:00",
+                                        "3rd Qtr", "in_progress", "6:00 - 3rd Qtr")])
+        late = recorded_game(112, RECORDED_HOU, RECORDED_DAL, 100, 70, 4, "6:00",
+                             "4th Qtr", "in_progress", "6:00 - 4th Qtr")
+        history.observe([late])
+        board = board_for([late])
+        _, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=close", board,
+                                              history)
+        self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Stay away")
+        close_history = freemix.History()
+        close_history.observe([recorded_game(113, RECORDED_HOU, RECORDED_DAL, 70, 70, 3,
+                                              "6:00", "3rd Qtr", "in_progress",
+                                              "6:00 - 3rd Qtr")])
+        close_late = recorded_game(113, RECORDED_HOU, RECORDED_DAL, 90, 89, 4, "6:00",
+                                   "4th Qtr", "in_progress", "6:00 - 4th Qtr")
+        close_history.observe([close_late])
+        close_board = board_for([close_late])
+        _, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=close", close_board,
+                                              close_history)
+        self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Watch")
 
     def test_a_game_that_has_not_started_says_so(self):
         # A team whose game is scheduled for tonight but has not tipped off gets no Verdict yet,
