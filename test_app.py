@@ -1732,6 +1732,12 @@ def setup_form(page):
     return page_form(page, "setup")
 
 
+def page_notice(page):
+    """The words of the page's notice, or "" when it carries none."""
+    match = re.search(r'<p class="notice">(.*?)</p>', page, re.S)
+    return words(match.group(1)) if match else ""
+
+
 def player_panel(page, player_id):
     """The setup form's controls for the tracked player `player_id`, as markup."""
     return re.search(rf'<section class="group" data-player-checks="{re.escape(player_id)}">(.*?)</section>',
@@ -2941,22 +2947,135 @@ class DataSourceTest(unittest.TestCase):
             asked.append(url)
             raise AssertionError(f"the server read {url} for a data source it cannot use")
 
-        for path in ["/rows?teams=BOS&presets=blow",
-                     "/catchup?teams=BOS&period=4th&minutes=5&seconds=0",
-                     "/players"]:
-            status, content_type, body = self.respond_as("free-mix", path, get)
-            self.assertEqual(status, 503, path)
-            self.assertEqual(content_type, JSON_TYPE, path)
-            error = json.loads(body)["error"]
-            self.assertIn("$0 mix", error, path)
-            self.assertIn("isn't built", error, path)
-            self.assertIn(DATA_SOURCE, error, path)
+        status, content_type, body = self.respond_as("free-mix", "/rows?teams=BOS&presets=blow", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        error = json.loads(body)["error"]
+        self.assertIn("isn't built yet", error)
+        self.assertIn("no Verdicts", error)
+        self.assertNotIn(DATA_SOURCE, error)
+        self.assertNotIn("=", error)
+        status, content_type, body = self.respond_as(
+            "free-mix", "/catchup?teams=BOS&period=4th&minutes=5&seconds=0", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        self.assertEqual(json.loads(body)["error"], "This copy does not offer the catch-up view.")
+
+        status, content_type, body = self.respond_as("free-mix", "/players", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        self.assertEqual(json.loads(body)["error"], "This copy does not offer tracked players.")
 
         status, content_type, body = self.respond_as("free-mix", "/?teams=BOS", get)
         self.assertEqual(status, 200)
         self.assertEqual(content_type, HTML_TYPE)
-        self.assertIn("$0 mix", words(body.decode()))
+        notice = page_notice(body.decode())
+        self.assertIn("isn't built yet", notice)
+        self.assertIn("no Verdicts", notice)
+        self.assertNotIn(DATA_SOURCE, notice)
+        self.assertNotIn("=", notice)
         self.assertEqual(asked, [])
+
+    def test_an_unknown_data_source_answers_in_plain_fan_words(self):
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            raise AssertionError(f"the server read {url} for a data source it cannot use")
+
+        status, content_type, body = self.respond_as("zzz-unknown", "/rows?teams=BOS", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        error = json.loads(body)["error"]
+        self.assertIn("no Verdicts", error)
+        self.assertNotIn(DATA_SOURCE, error)
+        self.assertNotIn("zzz-unknown", error)
+        self.assertNotIn("=", error)
+
+        status, content_type, body = self.respond_as("zzz-unknown", "/?setup=1", get)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, HTML_TYPE)
+        notice = page_notice(body.decode())
+        self.assertIn("no Verdicts", notice)
+        self.assertNotIn(DATA_SOURCE, notice)
+        self.assertNotIn("zzz-unknown", notice)
+        self.assertNotIn("=", notice)
+        self.assertEqual(asked, [])
+
+
+class FreeMixTeamsOnlyTest(unittest.TestCase):
+    """The teams-only copy seam: the setup page, cards and refused answers with free-mix selected."""
+    def respond_as(self, source, path, get=None):
+        get = get if get is not None else espn(night())
+        with mock.patch.dict(os.environ, {DATA_SOURCE: source}):
+            return respond(path, NOW, get)
+
+    def free_mix_page(self, path):
+        def raising(url):
+            raise AssertionError(f"the teams-only copy read {url} instead of serving teams only")
+        status, content_type, body = self.respond_as("free-mix", path, raising)
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, HTML_TYPE)
+        return body.decode()
+
+    def test_setup_offers_teams_and_presets_but_no_player_search_or_controls(self):
+        page = self.free_mix_page("/?setup=1")
+        form = setup_form(page)
+        teams = [attrs["value"] for tag, attrs in tags(form)
+                 if tag == "input" and attrs.get("name") == "teams"]
+        self.assertEqual(sorted(teams), sorted(NBA_TEAMS))
+        self.assertEqual(presets_offered(page), ["wins", "blow", "close", "high"])
+        self.assertNotIn('id="player-search"', form)
+        self.assertNotIn('name="players"', form)
+        self.assertNotIn("data-player-checks", form)
+        self.assertNotIn('<template id="player-checks-template"', page)
+
+    def test_cards_carry_no_im_watching_button(self):
+        page = self.free_mix_page("/?teams=BOS")
+        self.assertEqual(sorted(cards(page)), ["BOS"])
+        self.assertNotIn("I'm watching", words(page))
+        self.assertNotIn('class="watching"', page)
+
+    def test_catchup_answer_says_this_copy_does_not_offer_the_catch_up_view(self):
+        status, content_type, body = self.respond_as(
+            "free-mix", "/catchup?teams=BOS&period=4th&minutes=5&seconds=0")
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        error = json.loads(body)["error"]
+        self.assertIn("does not offer", error)
+        self.assertIn("catch-up", error)
+
+    def test_catchup_screen_says_this_copy_does_not_offer_the_catch_up_view(self):
+        page = self.free_mix_page("/?catchup=DAL&teams=DAL")
+        self.assertIn("does not offer", words(page))
+        self.assertIn("catch-up", words(page))
+        self.assertNotIn('id="catchup"', page)
+
+    def test_players_answer_says_this_copy_does_not_offer_tracked_players(self):
+        status, content_type, body = self.respond_as("free-mix", "/players")
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        error = json.loads(body)["error"]
+        self.assertIn("does not offer", error)
+        self.assertIn("tracked player", error)
+
+    def test_a_saved_tracked_player_is_ignored_on_the_list(self):
+        page = self.free_mix_page("/?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20")
+        self.assertEqual(sorted(cards(page)), ["BOS"])
+        self.assertNotIn("Luka Doncic", words(page))
+
+    def test_a_saved_tracked_player_does_not_break_the_rows_refusal(self):
+        status, content_type, body = self.respond_as(
+            "free-mix", "/rows?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20")
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+
+    def test_a_phone_tracking_only_a_player_opens_team_setup(self):
+        page = self.free_mix_page("/?players=d1:DAL:Luka%20Doncic&player_d1_points=20")
+        self.assertIn("Which teams do you follow?", words(page))
+        self.assertEqual(cards(page), {})
+        form = setup_form(page)
+        self.assertNotIn('name="players"', form)
 
 
 class CachingTest(unittest.TestCase):

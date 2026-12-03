@@ -514,9 +514,13 @@ def player_checks_template():
             f'{player_checks_panel(NEW_PLAYER, "", players.Checks())}</template>')
 
 
-def setup_screen(team_names, picks, notice_text=None):
+def setup_screen(team_names, picks, notice_text=None, players_offered=True):
     """Setup: the fan's teams and players, the Presets they like to watch, each tracked player's own
-    checks with their sliders, and Done."""
+    checks with their sliders, and Done.
+
+    With `players_offered` false the page offers teams and Presets only: no player search, no
+    tracked-player controls and no template for the search to fill in, so the fan is never promised
+    what this copy cannot give."""
     teams = "".join(
         f'<label class="pick"><input type="checkbox" name="teams" value="{escape(team)}"'
         f'{" checked" if team in picks.teams else ""}>{escape(team)}</label>'
@@ -529,13 +533,15 @@ def setup_screen(team_names, picks, notice_text=None):
     groups = "".join(preset_group(preset, picks.fan) for preset in presets.SHIPPED if preset.sliders)
     cancel = (f'<a class="btn" href="{escape(page_href(picks))}">Cancel</a>'
               if picks.teams or picks.following else "")
+    heading = "Which teams and players do you follow?" if players_offered else "Which teams do you follow?"
+    players_part = (f"<h2>Players</h2>\n{players_section(picks.following)}" if players_offered else "")
+    template_part = player_checks_template() if players_offered else ""
     body = f"""<main id="main">
-<h1>Which teams and players do you follow?</h1>
+<h1>{heading}</h1>
 {notice(notice_text)}
 <form id="setup" method="get" action="/">
 <div class="picks">{teams}</div>
-<h2>Players</h2>
-{players_section(picks.following)}
+{players_part}
 <h2>Games I like to watch</h2>
 <div class="picks">{chips}</div>
 {groups}
@@ -545,7 +551,7 @@ def setup_screen(team_names, picks, notice_text=None):
 <button class="btn primary" id="done" type="submit"{"" if picks.fan.presets or picks.following else " disabled"}>Done</button>
 {cancel}
 </form>
-{player_checks_template()}
+{template_part}
 {CONTROLS}
 </main>"""
     return shell(body)
@@ -607,13 +613,15 @@ def highlights_button(button):
     return f'<button class="highlights" disabled>{escape(button["label"])}</button>'
 
 
-def card(row, picks):
+def card(row, picks, catchup_offered=True):
     """One followed team's card: a dot carrying the Verdict, its name (none when its logo names the team), the
     Pre-Game Line under that, the rules applied to it, the button that opens its catch-up screen whatever the
     Verdict, and its highlights button.
 
     `picks` carries the fan's team picks, so Back from the catch-up screen returns to them all, and the
-    tracked players on this row, whose checks the combined rules panel lists beside the Presets.
+    tracked players on this row, whose checks the combined rules panel lists beside the Presets. With
+    `catchup_offered` false the card carries no I'm watching button, so the fan is never promised a
+    catch-up view this copy cannot rebuild.
     """
     team = escape(row["team"])
     following = [followed for followed in picks.following
@@ -622,9 +630,12 @@ def card(row, picks):
     # The logo names the team for a screen reader, so a card with one shows no name as text; without one, it stays.
     badge = f'<img class="logo" src="{escape(logo)}" alt="{team}">' if logo else ""
     name = "" if logo else team
-    watch = (f'<a class="watching" href="'
-             f'{escape(page_href(picks, catchup_team=row["team"]))}">'
-             f'I\'m watching</a>')
+    if catchup_offered:
+        watch = (f'<a class="watching" href="'
+                 f'{escape(page_href(picks, catchup_team=row["team"]))}">'
+                 f'I\'m watching</a>')
+    else:
+        watch = ""
     verdict, preview = row["verdict"], row["next_game"]
     if verdict:
         dot = (f'<span class="dot {DOT_CLASSES[verdict]}" role="img" '
@@ -869,10 +880,10 @@ def catchup_screen(team, picks, game_id, answer, moment, tab):
     return shell(body)
 
 
-def list_screen(rows, picks, notice_text=None):
+def list_screen(rows, picks, notice_text=None, catchup_offered=True):
     """The main screen: one card per followed team, refreshing itself every minute."""
     body = f"""<main id="main">
 {notice(notice_text)}
-{"".join(card(row, picks) for row in rows)}
+{"".join(card(row, picks, catchup_offered=catchup_offered) for row in rows)}
 </main>"""
     return shell(body, refresh=True, gear_href=page_href(picks, setup=True))
