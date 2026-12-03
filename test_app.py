@@ -847,10 +847,10 @@ class RowsResponseTest(unittest.TestCase):
 
     def test_a_started_game_row_carries_only_its_opponent(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
-        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False,
-                                                         "logo": logo_for("NY")})
-        self.assertEqual(rows["IND"]["opponent"], {"opponent": "MIA", "home": False,
-                                                         "logo": logo_for("MIA")})
+        self.assertEqual(rows["BOS"]["opponent"],
+                         {"opponent": "NY", "home": False, "logo": logo_for("NY")})
+        self.assertEqual(rows["IND"]["opponent"],
+                         {"opponent": "MIA", "home": False, "logo": logo_for("MIA")})
 
     def test_a_started_game_row_names_no_day_time_or_state(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
@@ -863,8 +863,8 @@ class RowsResponseTest(unittest.TestCase):
     def test_a_finished_game_row_keeps_its_opponent_on_the_game_day(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
         self.assertEqual(rows["BOS"]["verdict"], "Stay away")
-        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False,
-                                                         "logo": logo_for("NY")})
+        self.assertEqual(rows["BOS"]["opponent"],
+                         {"opponent": "NY", "home": False, "logo": logo_for("NY")})
 
     def test_names_espn_does_not_know_do_not_blank_the_other_rows(self):
         status, content_type, body = respond("/rows?teams=BOS,XYZ,NEW%20YORK&presets=blow", NOW, espn(night()))
@@ -1444,7 +1444,7 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
              "next_game": None, "opponent": {"opponent": "BOS", "home": True,
-                                                 "logo": logo_for("BOS")},
+                                             "logo": logo_for("BOS")},
              "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
             {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
@@ -1482,7 +1482,7 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
              "next_game": None, "opponent": {"opponent": "BOS", "home": True,
-                                                 "logo": logo_for("BOS")},
+                                             "logo": logo_for("BOS")},
              "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
         ])
 
@@ -1985,8 +1985,8 @@ class PageTest(PageServing):
 
     def test_the_opponent_logo_sits_on_the_text_line(self):
         props = declarations(self.page("/?teams=IND&presets=blow"), ".card .opp")
-        for dimension in ("width", "height"):
-            self.assertTrue(props[dimension].endswith("em"), props)
+        self.assertTrue(props["width"].endswith("em"), props)
+        self.assertTrue(props["height"].endswith("em"), props)
         self.assertIn("vertical-align", props)
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):

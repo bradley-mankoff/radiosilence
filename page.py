@@ -353,6 +353,13 @@ def preview_words(preview):
     return f"{preview['day']}, {preview['time']} {where} {preview['opponent']}"
 
 
+def opponent_logo_img(abbreviation, logo):
+    """The opponent's logo for the card, with the abbreviation as its alt text so a
+    screen reader still says who it is."""
+    return (f'<img class="opp" src="{escape(logo)}" '
+            f'alt="{escape(abbreviation)}">')
+
+
 def preview_markup(preview):
     """The Next-game preview for the card: day, time, 'vs' or 'at' and the opponent's logo, whose alt
     text names the abbreviation for a screen reader, or the abbreviation as text when no logo is known."""
@@ -360,7 +367,7 @@ def preview_markup(preview):
     logo = preview.get("logo")
     if logo:
         return (f"{escape(preview['day'])}, {escape(preview['time'])} {where} "
-                f'<img class="opp" src="{escape(logo)}" alt="{escape(preview["opponent"])}">')
+                f"{opponent_logo_img(preview['opponent'], logo)}")
     return escape(preview_words(preview))
 
 
@@ -377,7 +384,7 @@ def opponent_markup(opponent):
     where = "vs" if opponent["home"] else "at"
     logo = opponent.get("logo")
     if logo:
-        return f'{where} <img class="opp" src="{escape(logo)}" alt="{escape(opponent["opponent"])}">'
+        return f"{where} {opponent_logo_img(opponent['opponent'], logo)}"
     return escape(opponent_words(opponent))
 
 
