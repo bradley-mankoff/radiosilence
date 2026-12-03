@@ -255,15 +255,153 @@ class FreeMixRowsTest(unittest.TestCase):
 
         def failing(url):
             refused.append(url)
-            raise urllib.error.URLError("rate limited")
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        import warnings
         clock = [1000.0]
         board = freemix.Board("key", failing, clock=lambda: clock[0])
-        board.games_for(day)
-        board.games_for(day)  # still backing off: no second fetch
-        self.assertEqual(len(refused), 1)
-        clock[0] += freemix.BACKOFF_SECONDS + 1
-        board.games_for(day)  # the wait is over: it tries again
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)
+            games = board.games_for(day)  # the free tier refuses with a real 429
+            self.assertEqual(games, [])
+            board.games_for(day)  # still backing off: no second fetch
+            self.assertEqual(len(refused), 1)
+            # Past the poll cache but inside the back-off: still no fetch, so the
+            # back-off itself holds the request back, not the poll cache.
+            clock[0] += freemix.POLL_SECONDS + 1
+            games = board.games_for(day)
+            self.assertEqual(len(refused), 1)
+            self.assertEqual(games, [])
+            clock[0] += freemix.BACKOFF_SECONDS  # the wait is over: it tries again
+            board.games_for(day)
         self.assertEqual(len(refused), 2)
+
+
+def recorded_team(team_id, abbreviation, city, name, conference, division):
+    """One balldontlie team shaped like its NBATeam schema, with its real id and names."""
+    return {"id": team_id, "abbreviation": abbreviation, "city": city, "name": name,
+            "full_name": f"{city} {name}", "conference": conference, "division": division}
+
+
+RECORDED_DAL = recorded_team(7, "DAL", "Dallas", "Mavericks", "West", "Southwest")
+RECORDED_HOU = recorded_team(11, "HOU", "Houston", "Rockets", "West", "Southwest")
+
+
+def recorded_game(game_id, home, away, home_score, away_score, period, clock_text, status,
+                  status_state, period_detail=None, date="2026-10-23",
+                  datetime_="2026-10-23T23:10:00.000Z"):
+    """One balldontlie game shaped like its NBAGame schema: the league's own `status` words
+    ("4th Qtr") alongside the normalized `status_state`, the clock in `time` with its
+    `period_detail`, and real team ids and names."""
+    return {"id": game_id, "date": date, "season": 2026, "status": status,
+            "status_state": status_state, "period": period, "time": clock_text,
+            "period_detail": period_detail if period_detail is not None else clock_text,
+            "postseason": False, "home_team_score": home_score,
+            "visitor_team_score": away_score, "datetime": datetime_,
+            "home_team": home, "visitor_team": away}
+
+
+class RecordedAnswerTest(unittest.TestCase):
+    """Recorded balldontlie answers, shaped like the NBAGame schema, through the rows seam."""
+    def respond_as_free_mix(self, path, board, history=None, pre_game_lines=None):
+        def raising(url):
+            raise AssertionError(f"the free-mix copy read ESPN {url} instead of balldontlie")
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            return respond(path, NOW, raising, freemix_board=board,
+                            freemix_history=history or freemix.History(),
+                            pre_game_lines=pre_game_lines)
+
+    def test_a_recorded_live_game_judges_from_its_status_state_not_its_status(self):
+        # Houston leads Dallas by 20 with 6:00 left in the 4th: the league's own status reads
+        # "4th Qtr" while the normalized state carries in_progress, and the record judges Stay away.
+        import json
+        history = freemix.History()
+        history.observe([recorded_game(101, RECORDED_HOU, RECORDED_DAL, 50, 48, 2, "6:00",
+                                        "2nd Qtr", "in_progress", "6:00 - 2nd Qtr")])
+        history.observe([recorded_game(101, RECORDED_HOU, RECORDED_DAL, 100, 80, 4, "6:00",
+                                        "4th Qtr", "in_progress", "6:00 - 4th Qtr")])
+        board = board_for([recorded_game(101, RECORDED_HOU, RECORDED_DAL, 100, 80, 4, "6:00",
+                                          "4th Qtr", "in_progress", "6:00 - 4th Qtr")])
+        _, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=blow", board, history)
+        self.assertEqual(json.loads(body)["rows"][0]["verdict"], "Stay away")
+
+    def test_a_clock_with_extra_words_still_counts_its_minutes_and_seconds(self):
+        # Until the live clock is observed, the clock may carry words around the time ("Q4 2:30");
+        # the minutes and seconds in it still count.
+        self.assertEqual(freemix.clock_seconds("Q4 2:30"), 150)
+        self.assertEqual(freemix.clock_seconds("2:30 - 4th Qtr"), 150)
+        self.assertEqual(freemix.clock_seconds("6:00"), 360)
+        self.assertEqual(freemix.clock_seconds("Final"), 0)
+        self.assertEqual(freemix.clock_seconds(None), 0)
+
+    def test_a_score_that_is_not_a_number_never_breaks_the_rows(self):
+        # balldontlie's schema says the score is an integer; a bad one still must not turn
+        # /rows into a 500.
+        import json
+        history = freemix.History()
+        history.observe([game(11, HOU, DAL, "x", 80, 4, "6:00", "in_progress")])
+        board = board_for([game(11, HOU, DAL, "x", 80, 4, "6:00", "in_progress")])
+        status, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                                   history)
+        self.assertEqual(status, 200)
+        self.assertIn(json.loads(body)["rows"][0]["verdict"],
+                      ("Watch", "Stay away", "Too early to call"))
+
+    def test_a_game_that_has_not_started_says_so(self):
+        # A team whose game is scheduled for tonight but has not tipped off gets no Verdict yet,
+        # and the detail says so instead of claiming nothing is scheduled.
+        import json
+        tonight = recorded_game(102, RECORDED_HOU, RECORDED_DAL, 0, 0, 0, None,
+                                "7:30 PM CT", "scheduled", "")
+        board = board_for([tonight])
+        _, _, body = self.respond_as_free_mix("/rows?teams=DAL&presets=blow", board,
+                                              freemix.History())
+        row = json.loads(body)["rows"][0]
+        self.assertIsNone(row["verdict"])
+        self.assertEqual(row["detail"], "That game hasn't started yet.")
+        self.assertNotIn("No more games scheduled", row["detail"])
+
+    def test_a_copy_without_a_key_says_it_is_not_set_up(self):
+        # With no balldontlie key the server asks for nothing, ESPN is never read, and each card
+        # carries the source notice instead of claiming nothing is scheduled.
+        import json
+        asked = []
+
+        def raising(url):
+            asked.append(url)
+            raise AssertionError(f"the free-mix copy read {url} with no key set")
+        board = freemix.Board("", raising, clock=lambda: 0)
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            status, _, body = respond("/rows?teams=DAL&presets=blow", NOW, raising,
+                                       freemix_board=board,
+                                       freemix_history=freemix.History())
+        self.assertEqual(status, 200)
+        row = json.loads(body)["rows"][0]
+        self.assertIsNone(row["verdict"])
+        self.assertIn("isn't set up yet", row["detail"])
+        self.assertNotIn("No more games scheduled", row["detail"])
+        self.assertEqual(asked, [])
+
+    def test_a_copy_without_a_key_names_the_notice_on_its_page(self):
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?teams=DAL&presets=blow", NOW,
+                lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url} with no key set")),
+                freemix_board=freemix.Board("", lambda url: {"data": []}, clock=lambda: 0),
+                freemix_history=freemix.History())
+        page = body.decode()
+        self.assertIn("set up yet", page)
+        self.assertNotIn("No more games scheduled", page)
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?setup=1", NOW,
+                lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url} with no key set")),
+                freemix_board=freemix.Board("", lambda url: {"data": []}, clock=lambda: 0),
+                freemix_history=freemix.History())
+        setup = body.decode()
+        self.assertIn("set up yet", setup)
+        self.assertIn("Which teams do you follow?", setup)
 
 
 if __name__ == "__main__":

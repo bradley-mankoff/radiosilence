@@ -7,6 +7,7 @@ free tier gives only the current moment, so a game's record starts when the serv
 started mid-game judges from what it has.
 """
 
+import re
 import threading
 import time
 import urllib.request
@@ -29,7 +30,9 @@ BALLDONTLIE_TO_ESPN = {"GSW": "GS", "NOP": "NO", "NYK": "NY", "SAS": "SA", "UTA"
                        "WAS": "WSH"}
 ESPN_TO_BALLDONTLIE = {espn: balldontlie for balldontlie, espn in BALLDONTLIE_TO_ESPN.items()}
 
-UNREACHABLE = (OSError, ValueError)  # balldontlie not answering, or answering with bad JSON
+# balldontlie not answering (including a 429 refusal, which arrives as HTTPError, an OSError),
+# or answering with bad JSON.
+UNREACHABLE = (OSError, ValueError)
 
 
 def canonical(abbreviation):
@@ -39,15 +42,22 @@ def canonical(abbreviation):
     return team_key(BALLDONTLIE_TO_ESPN.get(upper, upper))
 
 
+_CLOCK = re.compile(r"(\d+)\s*:\s*(\d+(?:\.\d+)?)")
+
+
 def clock_seconds(clock):
-    """Seconds left in the period from balldontlie's `time`, such as "3:44". A blank, missing or "Final"
-    clock has nothing left in its period."""
-    if not clock or not str(clock).strip() or str(clock).strip().lower() == "final":
+    """Seconds left in the period from balldontlie's `time`, such as "3:44".
+
+    A blank, missing or "Final" clock has nothing left in its period. The minutes and seconds are read
+    wherever they sit in the text, so words around the time ("Q4 2:30") still count: the live clock's
+    exact words are still unconfirmed, and only a M:SS in the text counts as time left."""
+    if clock is None:
         return 0
-    text = str(clock).strip()
-    minutes, _, seconds = text.rpartition(":")
+    match = _CLOCK.search(str(clock).strip())
+    if not match:
+        return 0
     try:
-        return int(minutes or 0) * 60 + float(seconds)
+        return int(match.group(1)) * 60 + float(match.group(2))
     except ValueError:
         return 0
 
@@ -77,6 +87,15 @@ def remaining_for(period, clock):
     if period <= 4:
         return max((4 - period) * 720 + left, 0)
     return left
+
+
+def safe_score(value):
+    """balldontlie's score as an integer: the schema says it is one, and a bad one counts as 0 rather
+    than breaking the rows."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def lead_for(game):
@@ -204,8 +223,8 @@ class History:
                     clock = game.get("time")
                     snapshot = {"period": period,
                                 "clock": clock if clock_seconds(clock) else "0:00",
-                                "home": int(game.get("home_team_score") or 0),
-                                "away": int(game.get("visitor_team_score") or 0),
+                                "home": safe_score(game.get("home_team_score")),
+                                "away": safe_score(game.get("visitor_team_score")),
                                 "elapsed": elapsed_for(period, clock),
                                 "remaining": remaining_for(period, clock),
                                 "lead": lead_for(game)}

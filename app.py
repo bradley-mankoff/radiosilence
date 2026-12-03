@@ -360,17 +360,39 @@ def freemix_opponent_of(game, abbreviation):
     return {"opponent": freemix.BALLDONTLIE_TO_ESPN.get(opponent, opponent), "home": ours_home}
 
 
+def freemix_key(board):
+    """The balldontlie key `board` polls with: its own, or the server's when it carries none."""
+    key = getattr(board, "key", None)
+    if key:
+        return key
+    return os.environ.get(freemix.KEY_SETTING, "").strip()
+
+
 def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=None):
     """One row for `group`'s team on the Game day `today` from balldontlie's games: its Verdict from the
     recorded score and clock, or a detail when no game has started.
 
     The free mix has no plays and no in-game player stats, so only the fan's Presets judge, teams only.
     Every row carries no logo, so the card shows the team's name as text, and the game's Pre-Game Line in
-    words, or None. A started game's row keeps its opponent for as long as its Verdict, until midnight."""
+    words, or None. A started game's row keeps its opponent for as long as its Verdict, until midnight. A
+    game scheduled for tonight that has not tipped off says so; the full Next-game preview belongs to
+    radiosilence-0kr.5, so until then the card names only the opponent and the Pre-Game Line, neither of
+    which gives anything away."""
     abbreviation = group.abbreviation
     game = next((game for game in today_games
                  if freemix.state_of(game) != "pre" and freemix.involves(game, abbreviation)), None)
     if game is None:
+        pre = next((game for game in today_games
+                    if freemix.state_of(game) == "pre" and freemix.involves(game, abbreviation)),
+                   None)
+        if pre is not None:
+            line = row(group.name, detail="That game hasn't started yet.",
+                       opponent=freemix_opponent_of(pre, abbreviation))
+            line["highlights"] = highlights.waiting()
+            line["logo"] = None
+            line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(pre)
+                                       if pre_game_lines is not None else None)
+            return line
         return {**row(group.name, detail="No more games scheduled."), "logo": None,
                 "pre_game_line": None, "highlights": highlights.waiting()}
     history.observe([game])
@@ -395,13 +417,20 @@ def freemix_judged_rows(picks, now, board, history, pre_game_lines=None):
     today = now.date()
     if pre_game_lines is not None:
         pre_game_lines.refresh(now)
+    groups = row_groups(picks._replace(following=()), set(TEAMS_ONLY_TEAMS))
+    if not any(group.abbreviation for group in groups):
+        return [freemix_unknown_row(group.name) for group in groups]
+    if not freemix_key(board):
+        # A copy without a key asks balldontlie for nothing, so no Verdicts: each card carries the
+        # source notice instead of claiming nothing is scheduled.
+        notice = source_notice(FREE_MIX_SOURCE)
+        return [{**row(group.name, detail=notice), "logo": None, "pre_game_line": None,
+                 "highlights": highlights.waiting()} if group.abbreviation
+                else freemix_unknown_row(group.name) for group in groups]
     games = board.games_for(today) if board is not None else []
     today_games = [game for game in games
                    if isinstance(game, dict) and _freemix_day(game) == today]
     history.observe(today_games)
-    groups = row_groups(picks._replace(following=()), set(TEAMS_ONLY_TEAMS))
-    if not any(group.abbreviation for group in groups):
-        return [freemix_unknown_row(group.name) for group in groups]
     return [freemix_team_row(group, today, today_games, history, picks.fan, pre_game_lines)
             if group.abbreviation else freemix_unknown_row(group.name) for group in groups]
 
@@ -426,6 +455,10 @@ def freemix_root_page(query, now, board, history, pre_game_lines=None):
         return page.catchup_notice(picks, CATCHUP_REFUSAL)
     showing_setup = "setup" in params or not picks.teams
     if showing_setup:
+        if not freemix_key(board):
+            return page.setup_screen(list(TEAMS_ONLY_TEAMS), picks,
+                                     notice_text=source_notice(FREE_MIX_SOURCE),
+                                     players_offered=False)
         return page.setup_screen(list(TEAMS_ONLY_TEAMS), picks, players_offered=False)
     return page.list_screen(freemix_judged_rows(picks, now, board, history, pre_game_lines), picks,
                             catchup_offered=False)
