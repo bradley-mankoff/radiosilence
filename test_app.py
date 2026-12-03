@@ -1985,22 +1985,18 @@ class PageTest(PageServing):
         self.assertNotIn("HOU", summary_text(card))
 
     def test_an_opponent_without_a_logo_keeps_its_abbreviation_as_text(self):
-        listing = {"sports": [{"leagues": [{"teams": [
-            {"team": {"abbreviation": abbr, "displayName": abbr,
-                       "logos": [] if abbr == "MIA"
-                       else [{"href": logo_for(abbr), "rel": ["full", "dark"]}]}}
-            for abbr in NBA_TEAMS]}]}]}
+        listing = team_list(NBA_TEAMS)
+        teams = listing["sports"][0]["leagues"][0]["teams"]
+        teams[NBA_TEAMS.index("MIA")]["team"]["logos"] = []
         responses = {**night(), TEAM_LIST: listing}
         card = cards(self.page("/?teams=IND&presets=blow", get=espn(responses)))["IND"]
         self.assertIn("at MIA", summary_text(card))
         self.assertNotIn('class="opp"', card)
 
     def test_a_preview_without_a_logo_keeps_its_abbreviation_as_text(self):
-        listing = {"sports": [{"leagues": [{"teams": [
-            {"team": {"abbreviation": abbr, "displayName": abbr,
-                       "logos": [] if abbr == "HOU"
-                       else [{"href": logo_for(abbr), "rel": ["full", "dark"]}]}}
-            for abbr in NBA_TEAMS]}]}]}
+        listing = team_list(NBA_TEAMS)
+        teams = listing["sports"][0]["leagues"][0]["teams"]
+        teams[NBA_TEAMS.index("HOU")]["team"]["logos"] = []
         responses = {**night(), TEAM_LIST: listing}
         card = cards(self.page("/?teams=DAL", get=espn(responses)))["DAL"]
         self.assertIn("Today, 7:30 PM vs HOU", summary_text(card))
@@ -2008,14 +2004,13 @@ class PageTest(PageServing):
 
     def test_the_opponent_logo_is_the_same_size_as_the_team_badge(self):
         started = self.page("/?teams=IND&presets=blow")
-        preview = self.page("/?teams=DAL")
         badge = declarations(started, ".card .logo")
         opp = declarations(started, ".card .opp")
         self.assertEqual(opp["width"], badge["width"])
         self.assertEqual(opp["height"], badge["height"])
         self.assertIn("vertical-align", opp)
-        for page in (started, preview):
-            self.assertIn('class="opp"', cards(page)["IND" if page is started else "DAL"])
+        self.assertIn('class="opp"', cards(started)["IND"])
+        self.assertIn('class="opp"', cards(self.page("/?teams=DAL"))["DAL"])
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]

@@ -78,8 +78,9 @@ STYLE = """
   .card .rules p { margin:0 0 4px; }
   .card .actions { grid-column:1/-1; display:flex; flex-direction:row; gap:8px; }
   .card .actions > * { flex:1; }
-  .card .logo { width:28px; height:28px; flex:none; }
-  .card .opp { width:28px; height:28px; vertical-align:middle; }
+  .card { --badge-size:28px; }
+  .card .logo { width:var(--badge-size); height:var(--badge-size); flex:none; }
+  .card .opp { width:var(--badge-size); height:var(--badge-size); vertical-align:middle; }
   .watching { border:1px solid var(--line); background:var(--ink); color:var(--bg); border-radius:999px;
               padding:12px 16px; font-size:1rem; text-align:center; text-decoration:none;
               white-space:nowrap; }
