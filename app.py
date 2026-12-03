@@ -131,6 +131,19 @@ def data_source():
     return os.environ.get(DATA_SOURCE, DEFAULT_SOURCE).strip().lower() or DEFAULT_SOURCE
 
 
+def teams_only():
+    """Whether this copy serves teams only: true with the free mix selected, which has no plays and no
+    in-game player stats, so it cannot judge a tracked player or rebuild the catch-up view."""
+    return data_source() == FREE_MIX_SOURCE
+
+
+# Every NBA team by the abbreviation ESPN lists it under, so the teams-only copy offers its team picker
+# without reading ESPN. The next bead serving live Verdicts may swap in the free mix's own team list.
+IOS_TEAMS = ("ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU",
+             "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NO", "NY", "OKC", "ORL",
+             "PHI", "PHX", "POR", "SAC", "SA", "TOR", "UTAH", "WSH")
+
+
 def source_notice(source):
     """The phone's words for a data source this build cannot read, so ESPN is never read in its place."""
     if source == FREE_MIX_SOURCE:
@@ -138,6 +151,12 @@ def source_notice(source):
                 f"Start it with {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
     return (f"This copy asks for the {source} data source, which it doesn't know. "
             f"Use {DATA_SOURCE}={ESPN_SOURCE} to read ESPN, for personal use only.")
+
+
+# The teams-only copy's plain words for what the free mix cannot give: no plays to rebuild the catch-up
+# view from, and no in-game player stats to judge a tracked player by.
+CATCHUP_REFUSAL = "This copy does not offer the catch-up view."
+PLAYERS_REFUSAL = "This copy does not offer tracked players."
 
 
 def espn_outage(error):
@@ -351,6 +370,8 @@ def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
     catchup_team = params.get("catchup", [""])[0].strip().upper()
     if catchup_team:
         if notice:
+            if teams_only():
+                return page.catchup_notice(picks._replace(following=()), CATCHUP_REFUSAL)
             return page.catchup_notice(picks, notice)
         return catchup_page(catchup_team, params, picks, now, get)
     showing_setup = "setup" in params or not (picks.teams or picks.following)
@@ -361,6 +382,14 @@ def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
             return page.list_screen(judged_rows(picks, now, get, reels, pre_game_lines), picks)
         except ESPN_UNREACHABLE as error:  # say so plainly; a missing answer must not look like a Verdict
             notice = espn_outage(error)
+    if teams_only():
+        picks = picks._replace(following=())
+        showing_setup = "setup" in params or not picks.teams
+        if showing_setup:
+            return page.setup_screen(list(IOS_TEAMS), picks, notice_text=notice,
+                                     players_offered=False)
+        return page.list_screen([row(group.name) for group in row_groups(picks, set())],
+                                picks, notice_text=notice, catchup_offered=False)
     if showing_setup:
         return page.setup_screen([], picks, notice_text=notice)
     return page.list_screen([row(group.name) for group in row_groups(picks, set())], picks,
@@ -403,6 +432,11 @@ def respond(path, now, get, reels=None, pre_game_lines=None):
     if url.path == "/presets":
         return json_answer(200, presets.definitions())
     if notice and url.path in ("/players", "/rows", "/catchup"):
+        if teams_only():
+            if url.path == "/players":
+                return json_answer(503, {"error": PLAYERS_REFUSAL})
+            if url.path == "/catchup":
+                return json_answer(503, {"error": CATCHUP_REFUSAL})
         return json_answer(503, {"error": notice})
     if url.path == "/players":
         try:
