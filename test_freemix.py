@@ -189,6 +189,21 @@ class FreeMixRowsTest(unittest.TestCase):
                             "7:30 PM", ".98", "0.9"]:
                 self.assertNotIn(spoiler, summary, spoiler)
 
+    def test_a_started_card_shows_the_opponent_logo_from_the_nba_server(self):
+        history = freemix.History()
+        ind = team("IND", "Indiana Pacers", "Indiana", "Pacers")
+        mia = team("MIA", "Miami Heat", "Miami", "Heat")
+        history.observe([game(7, mia, ind, 88, 91, 3, "5:00", "in_progress")])
+        board = board_for([game(7, mia, ind, 88, 91, 3, "5:00", "in_progress")])
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?teams=IND&presets=blow", NOW, lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url}")),
+                freemix_board=board, freemix_history=history)
+        page = body.decode()
+        self.assertIn(f'<img class="opp" src="{freemix.nba_logo("MIA")}" alt="MIA">', page)
+        self.assertIn("cdn.nba.com", freemix.nba_logo("MIA"))
+
     def test_a_started_card_names_only_the_opponent(self):
         history = freemix.History()
         ind = team("IND", "Indiana Pacers", "Indiana", "Pacers")
@@ -201,7 +216,7 @@ class FreeMixRowsTest(unittest.TestCase):
                     AssertionError(f"the free-mix copy read {url}")),
                 freemix_board=board, freemix_history=history)
         page = body.decode()
-        self.assertIn("at MIA", page)
+        self.assertIn(f'<img class="opp" src="{freemix.nba_logo("MIA")}" alt="MIA">', page)
         summaries = re.findall(r"<summary>(.*?)</summary>", page, re.S)
         self.assertTrue(summaries)
         for summary in summaries:
@@ -213,7 +228,40 @@ class FreeMixRowsTest(unittest.TestCase):
                 "/?teams=MIA&presets=blow", NOW, lambda url: (_ for _ in ()).throw(
                     AssertionError(f"the free-mix copy read {url}")),
                 freemix_board=board, freemix_history=history)
-        self.assertIn("vs IND", body.decode())
+        self.assertIn(f'<img class="opp" src="{freemix.nba_logo("IND")}" alt="IND">',
+                      body.decode())
+
+    def test_a_pregame_card_shows_the_opponent_logo(self):
+        tonight = {"id": 25, "date": "2026-10-23", "season": 2026, "status": "7:30 PM CT",
+                   "status_state": "scheduled", "period": 0, "time": None, "postseason": False,
+                   "home_team_score": 0, "visitor_team_score": 0,
+                   "datetime": "2026-10-23T23:10:00.000Z",
+                   "home_team": HOU, "visitor_team": DAL}
+        board = board_for([tonight])
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?teams=DAL&presets=blow", NOW, lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url}")),
+                freemix_board=board, freemix_history=freemix.History())
+        page = body.decode()
+        self.assertIn(f'<img class="opp" src="{freemix.nba_logo("HOU")}" alt="HOU">', page)
+
+    def test_an_opponent_the_nba_server_does_not_know_keeps_its_abbreviation(self):
+        stranger = team("ZZZ", "Zed Zed Zed", "Zed", "Zeds")
+        history = freemix.History()
+        history.observe([game(26, stranger, DAL, 88, 91, 3, "5:00", "in_progress")])
+        board = board_for([game(26, stranger, DAL, 88, 91, 3, "5:00", "in_progress")])
+        _, _, body = respond_as_free_mix("/rows?teams=DAL&presets=blow", board, history)
+        row = json.loads(body)["rows"][0]
+        self.assertEqual(row["opponent"], {"opponent": "ZZZ", "home": False, "logo": None})
+        with mock.patch.dict(os.environ, {DATA_SOURCE: "free-mix"}):
+            _, _, body = respond(
+                "/?teams=DAL&presets=blow", NOW, lambda url: (_ for _ in ()).throw(
+                    AssertionError(f"the free-mix copy read {url}")),
+                freemix_board=board, freemix_history=history)
+        page = body.decode()
+        self.assertIn("at ZZZ", re.sub(r"<[^>]+>", "", page))
+        self.assertNotIn('class="opp"', page)
 
     def test_a_name_balldontlie_does_not_list_gets_its_own_row(self):
         board = board_for([])
@@ -487,7 +535,7 @@ class FreeMixLogosTest(unittest.TestCase):
         _, _, body = respond_as_free_mix("/rows?teams=DAL&presets=blow", board, history)
         row = json.loads(body)["rows"][0]
         self.assertEqual(row["logo"],
-                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/D/logo.svg")
 
     def test_a_free_mix_card_shows_the_badge_and_no_abbreviation_as_text(self):
         # The card names the team by its badge, as the ESPN copy does: only the opponent reads.
@@ -501,7 +549,7 @@ class FreeMixLogosTest(unittest.TestCase):
                 freemix_board=board, freemix_history=history)
         page = body.decode()
         self.assertIn('<img class="logo" '
-                      'src="https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg" '
+                      'src="https://cdn.nba.com/logos/nba/1610612742/primary/D/logo.svg" '
                       'alt="DAL">', page)
         summaries = re.findall(r"<summary>(.*?)</summary>", page, re.S)
         self.assertTrue(summaries)
@@ -517,7 +565,7 @@ class FreeMixLogosTest(unittest.TestCase):
         _, _, body = respond_as_free_mix("/rows?teams=GSW&presets=blow", board, history)
         row = json.loads(body)["rows"][0]
         self.assertEqual(row["logo"],
-                         "https://cdn.nba.com/logos/nba/1610612744/primary/L/logo.svg")
+                         "https://cdn.nba.com/logos/nba/1610612744/primary/D/logo.svg")
 
     def test_a_game_that_has_not_started_carries_the_badge_too(self):
         tonight = {"id": 24, "date": "2026-10-23", "season": 2026, "status": "7:30 PM CT",
@@ -531,7 +579,7 @@ class FreeMixLogosTest(unittest.TestCase):
         row = json.loads(body)["rows"][0]
         self.assertIsNone(row["verdict"])
         self.assertEqual(row["logo"],
-                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/D/logo.svg")
 
     def test_a_copy_without_a_key_still_badges_a_known_team(self):
         board = freemix.Board("", lambda url: {"data": []}, clock=lambda: 0)
@@ -539,7 +587,7 @@ class FreeMixLogosTest(unittest.TestCase):
                                               freemix.History())
         row = json.loads(body)["rows"][0]
         self.assertEqual(row["logo"],
-                         "https://cdn.nba.com/logos/nba/1610612742/primary/L/logo.svg")
+                         "https://cdn.nba.com/logos/nba/1610612742/primary/D/logo.svg")
 
     def test_a_team_the_logo_source_does_not_know_keeps_its_name_as_text(self):
         board = board_for([])
@@ -547,6 +595,12 @@ class FreeMixLogosTest(unittest.TestCase):
                                               freemix.History())
         row = json.loads(body)["rows"][0]
         self.assertIsNone(row.get("logo"))
+
+    def test_every_badge_is_the_dark_background_variant(self):
+        # The card sits on a dark background, so every badge and opponent logo is the variant
+        # made for dark backgrounds (primary/D), keeping dark logos such as Utah's visible.
+        self.assertIn("/primary/D/", freemix.nba_logo("UTAH"))
+        self.assertNotIn("/primary/L/", freemix.nba_logo("UTAH"))
 
 
 if __name__ == "__main__":

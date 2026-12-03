@@ -47,12 +47,13 @@ NBA_TEAM_IDS = {
 
 def nba_logo(abbreviation):
     """The team's badge from the NBA's own image server, by NBA team id, or None for a team the
-    league's list does not know. The free-mix copy never reads ESPN, so its badge cannot come from
-    there; a team with no badge keeps its abbreviation as text on the card."""
+    league's list does not know. The card sits on a dark background, so the badge is the variant
+    made for dark backgrounds (primary/D); a team with no badge keeps its abbreviation as text on
+    the card. The free-mix copy never reads ESPN, so its badge cannot come from there."""
     team_id = NBA_TEAM_IDS.get(canonical(abbreviation))
     if team_id is None:
         return None
-    return f"https://cdn.nba.com/logos/nba/{team_id}/primary/L/logo.svg"
+    return f"https://cdn.nba.com/logos/nba/{team_id}/primary/D/logo.svg"
 
 # balldontlie not answering (including a 429 refusal, which arrives as HTTPError, an OSError),
 # or answering with bad JSON.
