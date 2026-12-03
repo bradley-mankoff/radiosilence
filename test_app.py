@@ -2948,13 +2948,16 @@ class DataSourceTest(unittest.TestCase):
         self.assertIn("$0 mix", error)
         self.assertIn("isn't built", error)
         self.assertIn(DATA_SOURCE, error)
-        for path, refusal in [("/catchup?teams=BOS&period=4th&minutes=5&seconds=0",
-                               "This copy does not offer the catch-up view."),
-                              ("/players", "This copy does not offer tracked players.")]:
-            status, content_type, body = self.respond_as("free-mix", path, get)
-            self.assertEqual(status, 503, path)
-            self.assertEqual(content_type, JSON_TYPE, path)
-            self.assertEqual(json.loads(body)["error"], refusal, path)
+        status, content_type, body = self.respond_as(
+            "free-mix", "/catchup?teams=BOS&period=4th&minutes=5&seconds=0", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        self.assertEqual(json.loads(body)["error"], "This copy does not offer the catch-up view.")
+
+        status, content_type, body = self.respond_as("free-mix", "/players", get)
+        self.assertEqual(status, 503)
+        self.assertEqual(content_type, JSON_TYPE)
+        self.assertEqual(json.loads(body)["error"], "This copy does not offer tracked players.")
 
         status, content_type, body = self.respond_as("free-mix", "/?teams=BOS", get)
         self.assertEqual(status, 200)
@@ -2964,7 +2967,7 @@ class DataSourceTest(unittest.TestCase):
 
 
 class FreeMixTeamsOnlyTest(unittest.TestCase):
-    """The iOS copy seam: the setup page, cards and refused answers with free-mix selected."""
+    """The teams-only copy seam: the setup page, cards and refused answers with free-mix selected."""
     def respond_as(self, source, path, get=None):
         get = get if get is not None else espn(night())
         with mock.patch.dict(os.environ, {DATA_SOURCE: source}):
@@ -3019,10 +3022,12 @@ class FreeMixTeamsOnlyTest(unittest.TestCase):
         self.assertIn("does not offer", error)
         self.assertIn("tracked player", error)
 
-    def test_a_saved_tracked_player_is_ignored_rather_than_breaking_the_rows(self):
+    def test_a_saved_tracked_player_is_ignored_on_the_list(self):
         page = self.free_mix_page("/?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20")
         self.assertEqual(sorted(cards(page)), ["BOS"])
         self.assertNotIn("Luka Doncic", words(page))
+
+    def test_a_saved_tracked_player_does_not_break_the_rows_refusal(self):
         status, content_type, body = self.respond_as(
             "free-mix", "/rows?teams=BOS&players=d1:DAL:Luka%20Doncic&player_d1_points=20")
         self.assertEqual(status, 503)

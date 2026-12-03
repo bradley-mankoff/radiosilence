@@ -139,7 +139,7 @@ def teams_only():
 
 # Every NBA team by the abbreviation ESPN lists it under, so the teams-only copy offers its team picker
 # without reading ESPN. The next bead serving live Verdicts may swap in the free mix's own team list.
-IOS_TEAMS = ("ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU",
+TEAMS_ONLY_TEAMS = ("ATL", "BOS", "BKN", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU",
              "IND", "LAC", "LAL", "MEM", "MIA", "MIL", "MIN", "NO", "NY", "OKC", "ORL",
              "PHI", "PHX", "POR", "SAC", "SA", "TOR", "UTAH", "WSH")
 
@@ -157,6 +157,9 @@ def source_notice(source):
 # view from, and no in-game player stats to judge a tracked player by.
 CATCHUP_REFUSAL = "This copy does not offer the catch-up view."
 PLAYERS_REFUSAL = "This copy does not offer tracked players."
+
+# Each refused JSON answer on the teams-only copy, by path, so adding one edits one map.
+TEAMS_ONLY_REFUSALS = {"/players": PLAYERS_REFUSAL, "/catchup": CATCHUP_REFUSAL}
 
 
 def espn_outage(error):
@@ -386,7 +389,7 @@ def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
         picks = picks._replace(following=())
         showing_setup = "setup" in params or not picks.teams
         if showing_setup:
-            return page.setup_screen(list(IOS_TEAMS), picks, notice_text=notice,
+            return page.setup_screen(list(TEAMS_ONLY_TEAMS), picks, notice_text=notice,
                                      players_offered=False)
         return page.list_screen([row(group.name) for group in row_groups(picks, set())],
                                 picks, notice_text=notice, catchup_offered=False)
@@ -432,11 +435,8 @@ def respond(path, now, get, reels=None, pre_game_lines=None):
     if url.path == "/presets":
         return json_answer(200, presets.definitions())
     if notice and url.path in ("/players", "/rows", "/catchup"):
-        if teams_only():
-            if url.path == "/players":
-                return json_answer(503, {"error": PLAYERS_REFUSAL})
-            if url.path == "/catchup":
-                return json_answer(503, {"error": CATCHUP_REFUSAL})
+        if teams_only() and url.path in TEAMS_ONLY_REFUSALS:
+            return json_answer(503, {"error": TEAMS_ONLY_REFUSALS[url.path]})
         return json_answer(503, {"error": notice})
     if url.path == "/players":
         try:
