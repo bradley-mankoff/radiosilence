@@ -532,19 +532,27 @@ class JudgingTest(unittest.TestCase):
             ["BOS", "NY", "IND", "MIA", "LAL", "DEN", "DAL", "SA"], GAME_DAY, espn(night()),
             NO_BLOWOUT_LOSSES)}
         self.assertEqual(rows, {
-            "BOS": {"team": "BOS", "verdict": "Stay away", "detail": "This one looks out of reach.", "next_game": None},
-            "NY": {"team": "NY", "verdict": "Watch", "detail": "Still a game.", "next_game": None},
+            "BOS": {"team": "BOS", "verdict": "Stay away", "detail": "This one looks out of reach.",
+                      "next_game": None, "opponent": {"opponent": "NY", "home": False}},
+            "NY": {"team": "NY", "verdict": "Watch", "detail": "Still a game.", "next_game": None,
+                     "opponent": {"opponent": "BOS", "home": True}},
             "IND": {"team": "IND", "verdict": "Too early to call",
-                    "detail": "Check back later.", "next_game": None},
+                    "detail": "Check back later.", "next_game": None,
+                    "opponent": {"opponent": "MIA", "home": False}},
             "MIA": {"team": "MIA", "verdict": "Too early to call",
-                    "detail": "Check back later.", "next_game": None},
-            "LAL": {"team": "LAL", "verdict": "Watch", "detail": "Still a game.", "next_game": None},
-            "DEN": {"team": "DEN", "verdict": "Stay away", "detail": "This one looks out of reach.", "next_game": None},
+                    "detail": "Check back later.", "next_game": None,
+                    "opponent": {"opponent": "IND", "home": True}},
+            "LAL": {"team": "LAL", "verdict": "Watch", "detail": "Still a game.", "next_game": None,
+                      "opponent": {"opponent": "DEN", "home": False}},
+            "DEN": {"team": "DEN", "verdict": "Stay away", "detail": "This one looks out of reach.",
+                      "next_game": None, "opponent": {"opponent": "LAL", "home": True}},
             "DAL": {"team": "DAL", "verdict": None, "detail": None,
-                    "next_game": {"day": "Today", "time": "7:30 PM", "opponent": "HOU", "home": True}},
+                    "next_game": {"day": "Today", "time": "7:30 PM", "opponent": "HOU", "home": True},
+                    "opponent": None},
             "SA": {"team": "SA", "verdict": None, "detail": None,
                     "next_game": {"day": "Sat, Oct 24", "time": "7:00 PM", "opponent": "OKC",
-                                  "home": True}},
+                                  "home": True},
+                    "opponent": None},
         })
 
     def test_a_finished_game_keeps_its_verdict_on_the_game_day(self):
@@ -569,7 +577,7 @@ class JudgingTest(unittest.TestCase):
         }
         self.assertEqual(row_for("NYK", responses, fan=NO_BLOWOUT_LOSSES),
                          {"team": "NYK", "verdict": "Stay away", "detail": "This one looks out of reach.",
-                          "next_game": None})
+                          "next_game": None, "opponent": {"opponent": "BOS", "home": True}})
 
     def test_a_team_named_by_a_short_name_espn_does_not_use_gets_its_next_game(self):
         game = event("e8", "2026-10-25T00:00Z", "pre", (NY, "0"), (BOS, "0"))
@@ -580,13 +588,14 @@ class JudgingTest(unittest.TestCase):
     def test_a_team_espn_does_not_know_gets_a_row_that_says_so(self):
         rows = judge(["XYZ"], GAME_DAY, espn({SCOREBOARD: {"events": []}}))
         self.assertEqual(rows, [{"team": "XYZ", "verdict": None,
-                                 "detail": "ESPN doesn't list an NBA team called XYZ.", "next_game": None}])
+                                 "detail": "ESPN doesn't list an NBA team called XYZ.", "next_game": None,
+                                 "opponent": None}])
 
     def test_a_team_with_no_game_left_says_so(self):
         responses = {SCOREBOARD: {"events": []}, f"{ESPN}/teams/por/schedule": {"events": []}}
         row = row_for("POR", responses)
         self.assertEqual(row, {"team": "POR", "verdict": None, "detail": "No more games scheduled.",
-                               "next_game": None})
+                               "next_game": None, "opponent": None})
 
     def test_a_blowout_before_judge_from_is_too_early_to_call(self):
         row = one_game_row(BOS, [(2, "6:01", 0.99)], fan=NO_BLOWOUT_LOSSES)
@@ -832,9 +841,27 @@ class RowsResponseTest(unittest.TestCase):
     def test_a_finished_game_row_has_the_same_shape_as_a_live_one(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
         self.assertEqual(set(rows["BOS"]), set(rows["IND"]))
-        self.assertEqual(set(rows["BOS"]), {"team", "verdict", "detail", "next_game", "highlights",
-                                              "logo", "pre_game_line"})
+        self.assertEqual(set(rows["BOS"]), {"team", "verdict", "detail", "next_game", "opponent",
+                                              "highlights", "logo", "pre_game_line"})
         self.assertEqual(rows["BOS"]["highlights"], WAITING)
+
+    def test_a_started_game_row_carries_only_its_opponent(self):
+        rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
+        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False})
+        self.assertEqual(rows["IND"]["opponent"], {"opponent": "MIA", "home": False})
+
+    def test_a_started_game_row_names_no_day_time_or_state(self):
+        rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
+        self.assertEqual(set(rows["BOS"]["opponent"]), {"opponent", "home"})
+        body = self.rows_body(["BOS"]).decode()
+        for spoiler in ["Today", "Sat", "7:30 PM", "12:00 PM", "6:10 PM", "post", "final",
+                        "overtime"]:
+            self.assertNotIn(spoiler, body, spoiler)
+
+    def test_a_finished_game_row_keeps_its_opponent_on_the_game_day(self):
+        rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
+        self.assertEqual(rows["BOS"]["verdict"], "Stay away")
+        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False})
 
     def test_names_espn_does_not_know_do_not_blank_the_other_rows(self):
         status, content_type, body = respond("/rows?teams=BOS,XYZ,NEW%20YORK&presets=blow", NOW, espn(night()))
@@ -842,7 +869,8 @@ class RowsResponseTest(unittest.TestCase):
         rows = {row["team"]: row for row in json.loads(body)["rows"]}
         self.assertEqual(rows["BOS"]["verdict"], "Stay away")
         self.assertEqual(rows["XYZ"], {"team": "XYZ", "verdict": None,
-                                        "detail": "ESPN doesn't list an NBA team called XYZ.", "next_game": None})
+                                        "detail": "ESPN doesn't list an NBA team called XYZ.", "next_game": None,
+                                        "opponent": None})
         self.assertEqual(rows["NEW YORK"]["detail"], "ESPN doesn't list an NBA team called NEW YORK.")
 
     def test_a_name_espn_cannot_list_gets_its_own_row(self):
@@ -850,7 +878,8 @@ class RowsResponseTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"],
                          [{"team": "_", "verdict": None,
-                           "detail": "ESPN doesn't list an NBA team called _.", "next_game": None}])
+                           "detail": "ESPN doesn't list an NBA team called _.", "next_game": None,
+                           "opponent": None}])
 
     def test_two_names_for_one_team_make_one_row(self):
         rows = json.loads(self.rows_body(["SA", "SAS"]))["rows"]
@@ -882,6 +911,7 @@ class RowsResponseTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"][0],
                          {"team": "BOS", "verdict": None,
                           "detail": "Pick a Preset to judge this game.", "next_game": None,
+                          "opponent": {"opponent": "NY", "home": False},
                           "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None})
 
     def test_an_unreachable_espn_is_an_error_not_a_verdict(self):
@@ -1410,9 +1440,11 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
-             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
+             "next_game": None, "opponent": {"opponent": "BOS", "home": True},
+             "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
             {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
+             "opponent": {"opponent": "DAL", "home": False},
              "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None},
         ])
 
@@ -1445,7 +1477,8 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
-             "next_game": None, "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
+             "next_game": None, "opponent": {"opponent": "BOS", "home": True},
+             "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
         ])
 
     def test_a_watch_row_does_not_say_whether_the_team_or_a_player_earned_it(self):
@@ -1885,6 +1918,23 @@ class PageTest(PageServing):
     def test_a_card_for_a_team_espn_does_not_list_shows_no_badge(self):
         card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
         self.assertNotIn("<img", card)
+
+    def test_a_started_game_card_names_its_opponent(self):
+        away = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
+        self.assertIn("at NY", summary_text(away))
+        home = cards(self.page("/?teams=NY&presets=blow"))["NY"]
+        self.assertIn("vs BOS", summary_text(home))
+
+    def test_a_started_game_card_names_no_day_time_or_state(self):
+        for team in ("BOS", "NY"):
+            summary = summary_text(cards(self.page(f"/?teams={team}&presets=blow"))[team])
+            for spoiler in ["Today", "Sat", "7:30 PM", "12:00 PM", "6:10 PM", "post", "final",
+                            "overtime", "Final"]:
+                self.assertNotIn(spoiler, summary, f"{team}: {spoiler}")
+
+    def test_a_finished_game_card_keeps_its_opponent(self):
+        card = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
+        self.assertIn("at NY", summary_text(card))
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
@@ -2721,7 +2771,7 @@ class PlayerSetupTest(PageServing):
         team_won["header"]["competitions"][0]["competitors"][1]["score"] = "100"
         player_won = tracked_game(points=22, minutes=20, state="post")
         self.assertEqual(shown(team_won), shown(player_won))
-        self.assertEqual(shown(team_won)[0], "")  # the logo names DAL, so the card shows no text beside the dot
+        self.assertEqual(shown(team_won)[0], "vs BOS")  # the logo names DAL, so only the opponent reads
 
     def test_one_row_for_a_team_and_its_tracked_player(self):
         responses = player_responses(tracked_game(points=22, minutes=20),

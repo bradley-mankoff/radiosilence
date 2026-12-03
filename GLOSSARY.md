@@ -82,3 +82,9 @@ The box score or play-by-play as of the quarter and clock the fan sets, opened b
 
 **Next-game preview**:
 The day, time and opponent of the next game, shown when no game has tipped off on the Game day.
+
+**Opponent**:
+The team the followed team plays, shown under the team once its game has tipped off as "vs ORL" at
+home or "at POR" away, by the abbreviation the setup chips use, with no day and no tip-off time. It stays
+on the card for as long as the game's Verdict does, until midnight, and says nothing about whether the game
+is over.

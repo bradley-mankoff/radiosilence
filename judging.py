@@ -204,21 +204,35 @@ def verdict(summary, abbreviation, fan):
     return VERDICTS[combine(results, fan.join)]
 
 
-def row(name, game_verdict=None, detail=None, preview=None):
+def row(name, game_verdict=None, detail=None, preview=None, opponent=None):
     """One row of the /rows answer for the fan's `name`: a Verdict with its detail, or a `preview`.
 
-    Every field is always present, so a finished game's row has the same shape as a live one's.
+    Every field is always present, so a finished game's row has the same shape as a live one's. A started
+    game's `opponent` names only the opponent's abbreviation and whether our team is home, as the Next-game
+    preview words it but without its day and tip-off time, so naming it gives nothing about the game away.
     """
-    return {"team": name, "verdict": game_verdict, "detail": detail, "next_game": preview}
+    return {"team": name, "verdict": game_verdict, "detail": detail, "next_game": preview,
+            "opponent": opponent}
+
+
+def opponent_of(event, abbreviation):
+    """The started game's opponent for the team ESPN calls `abbreviation`: its abbreviation, as the setup
+    chips use, and whether our team is home. Only those two, so the row says nothing about whether the game
+    is over."""
+    ours = competitor(event, abbreviation)
+    opponent = next(side for side in event["competitions"][0]["competitors"] if side is not ours)
+    return {"opponent": opponent["team"]["abbreviation"], "home": ours["homeAway"] == "home"}
 
 
 def verdict_row(name, abbreviation, event, get, fan, highlights=None):
     """One row for `abbreviation`'s started game `event`, labelled with the name the fan gave as `name`.
 
     `highlights` gives the row's End Highlights button from the event; without it the row holds no button.
+    The row keeps the opponent for as long as the Verdict, until midnight after the game ends.
     """
     game_verdict, detail = verdict(get(f"{ESPN}/summary?event={event['id']}"), abbreviation, fan)
-    line = row(name, game_verdict=game_verdict, detail=detail)
+    line = row(name, game_verdict=game_verdict, detail=detail,
+               opponent=opponent_of(event, abbreviation))
     if highlights is not None:
         line["highlights"] = highlights(event)
     return line
