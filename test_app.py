@@ -847,12 +847,14 @@ class RowsResponseTest(unittest.TestCase):
 
     def test_a_started_game_row_carries_only_its_opponent(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS", "IND"]))["rows"]}
-        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False})
-        self.assertEqual(rows["IND"]["opponent"], {"opponent": "MIA", "home": False})
+        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False,
+                                                         "logo": logo_for("NY")})
+        self.assertEqual(rows["IND"]["opponent"], {"opponent": "MIA", "home": False,
+                                                         "logo": logo_for("MIA")})
 
     def test_a_started_game_row_names_no_day_time_or_state(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
-        self.assertEqual(set(rows["BOS"]["opponent"]), {"opponent", "home"})
+        self.assertEqual(set(rows["BOS"]["opponent"]), {"opponent", "home", "logo"})
         body = self.rows_body(["BOS"]).decode()
         for spoiler in ["Today", "Sat", "7:30 PM", "12:00 PM", "6:10 PM", "post", "final",
                         "overtime"]:
@@ -861,7 +863,8 @@ class RowsResponseTest(unittest.TestCase):
     def test_a_finished_game_row_keeps_its_opponent_on_the_game_day(self):
         rows = {row["team"]: row for row in json.loads(self.rows_body(["BOS"]))["rows"]}
         self.assertEqual(rows["BOS"]["verdict"], "Stay away")
-        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False})
+        self.assertEqual(rows["BOS"]["opponent"], {"opponent": "NY", "home": False,
+                                                         "logo": logo_for("NY")})
 
     def test_names_espn_does_not_know_do_not_blank_the_other_rows(self):
         status, content_type, body = respond("/rows?teams=BOS,XYZ,NEW%20YORK&presets=blow", NOW, espn(night()))
@@ -911,7 +914,7 @@ class RowsResponseTest(unittest.TestCase):
         self.assertEqual(json.loads(body)["rows"][0],
                          {"team": "BOS", "verdict": None,
                           "detail": "Pick a Preset to judge this game.", "next_game": None,
-                          "opponent": {"opponent": "NY", "home": False},
+                          "opponent": {"opponent": "NY", "home": False, "logo": logo_for("NY")},
                           "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None})
 
     def test_an_unreachable_espn_is_an_error_not_a_verdict(self):
@@ -1440,11 +1443,12 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": None, "detail": "Couldn't reach ESPN.",
-             "next_game": None, "opponent": {"opponent": "BOS", "home": True},
+             "next_game": None, "opponent": {"opponent": "BOS", "home": True,
+                                                 "logo": logo_for("BOS")},
              "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
             {"team": "BOS", "verdict": "Stay away",
              "detail": "This one looks out of reach.", "next_game": None,
-             "opponent": {"opponent": "DAL", "home": False},
+             "opponent": {"opponent": "DAL", "home": False, "logo": logo_for("DAL")},
              "highlights": WAITING, "logo": logo_for("BOS"), "pre_game_line": None},
         ])
 
@@ -1477,7 +1481,8 @@ class TrackedPlayerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["rows"], [
             {"team": "DAL", "verdict": "Watch", "detail": "Still a game.",
-             "next_game": None, "opponent": {"opponent": "BOS", "home": True},
+             "next_game": None, "opponent": {"opponent": "BOS", "home": True,
+                                                 "logo": logo_for("BOS")},
              "highlights": WAITING, "logo": logo_for("DAL"), "pre_game_line": None},
         ])
 
@@ -1501,7 +1506,8 @@ class TrackedPlayerTest(unittest.TestCase):
         row = json.loads(body)["rows"][0]
         self.assertEqual(row["team"], "DAL")
         self.assertEqual(row["next_game"], {"day": "Today", "time": "7:30 PM",
-                                             "opponent": "HOU", "home": True})
+                                             "opponent": "HOU", "home": True,
+                                             "logo": logo_for("HOU")})
 
     def test_a_row_with_a_tracked_player_sends_no_score_clock_quarter_percentage_or_tip_off(self):
         game = tracked_game(points=22, minutes=20)
@@ -1909,7 +1915,7 @@ class PageTest(PageServing):
 
     def test_a_team_card_with_a_logo_shows_no_team_name_as_text(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
-        self.assertEqual(summary_text(card), "Today, 7:30 PM vs HOU")
+        self.assertEqual(summary_text(card), "Today, 7:30 PM vs")
 
     def test_a_team_card_without_a_logo_keeps_its_name_as_text(self):
         card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
@@ -1919,15 +1925,23 @@ class PageTest(PageServing):
         card = cards(self.page("/?teams=XYZ&presets=blow"))["XYZ"]
         self.assertNotIn("<img", card)
 
+    def test_a_started_game_card_shows_the_opponent_logo(self):
+        away = cards(self.page("/?teams=IND&presets=blow"))["IND"]
+        self.assertIn(f'<img class="opp" src="{logo_for("MIA")}" alt="MIA">', away)
+        self.assertNotIn("MIA", summary_text(away))
+
     def test_a_started_game_card_names_its_opponent(self):
         away = cards(self.page("/?teams=IND&presets=blow"))["IND"]
-        self.assertIn("at MIA", summary_text(away))
+        self.assertIn("at", summary_text(away))
+        self.assertIn('alt="MIA"', away)
         home = cards(self.page("/?teams=MIA&presets=blow"))["MIA"]
-        self.assertIn("vs IND", summary_text(home))
+        self.assertIn("vs", summary_text(home))
+        self.assertIn('alt="IND"', home)
 
     def test_a_started_game_card_without_presets_still_names_its_opponent(self):
         card = cards(self.page("/?teams=BOS"))["BOS"]
-        self.assertIn("at NY", summary_text(card))
+        self.assertIn("at", summary_text(card))
+        self.assertIn('alt="NY"', card)
         for spoiler in ["Today", "Sat", "7:30 PM", "12:00 PM", "post", "final",
                         "overtime", "Final"]:
             self.assertNotIn(spoiler, summary_text(card), spoiler)
@@ -1941,11 +1955,44 @@ class PageTest(PageServing):
 
     def test_a_finished_game_card_keeps_its_opponent(self):
         card = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
-        self.assertIn("at NY", summary_text(card))
+        self.assertIn("at", summary_text(card))
+        self.assertIn('alt="NY"', card)
+
+    def test_a_preview_card_shows_the_opponent_logo(self):
+        card = cards(self.page("/?teams=DAL"))["DAL"]
+        self.assertIn(f'Today, 7:30 PM vs <img class="opp" src="{logo_for("HOU")}" alt="HOU">', card)
+        self.assertNotIn("HOU", summary_text(card))
+
+    def test_an_opponent_without_a_logo_keeps_its_abbreviation_as_text(self):
+        listing = {"sports": [{"leagues": [{"teams": [
+            {"team": {"abbreviation": abbr, "displayName": abbr,
+                       "logos": [] if abbr == "MIA" else [{"href": logo_for(abbr)}]}}
+            for abbr in NBA_TEAMS]}]}]}
+        responses = {**night(), TEAM_LIST: listing}
+        card = cards(self.page("/?teams=IND&presets=blow", get=espn(responses)))["IND"]
+        self.assertIn("at MIA", summary_text(card))
+        self.assertNotIn('class="opp"', card)
+
+    def test_a_preview_without_a_logo_keeps_its_abbreviation_as_text(self):
+        listing = {"sports": [{"leagues": [{"teams": [
+            {"team": {"abbreviation": abbr, "displayName": abbr,
+                       "logos": [] if abbr == "HOU" else [{"href": logo_for(abbr)}]}}
+            for abbr in NBA_TEAMS]}]}]}
+        responses = {**night(), TEAM_LIST: listing}
+        card = cards(self.page("/?teams=DAL", get=espn(responses)))["DAL"]
+        self.assertIn("Today, 7:30 PM vs HOU", summary_text(card))
+        self.assertNotIn('class="opp"', card)
+
+    def test_the_opponent_logo_sits_on_the_text_line(self):
+        props = declarations(self.page("/?teams=IND&presets=blow"), ".card .opp")
+        for dimension in ("width", "height"):
+            self.assertTrue(props[dimension].endswith("em"), props)
+        self.assertIn("vertical-align", props)
 
     def test_a_team_with_no_started_game_shows_its_next_game_preview(self):
         card = cards(self.page("/?teams=DAL"))["DAL"]
-        self.assertIn("Today, 7:30 PM vs HOU", summary_text(card))
+        self.assertIn("Today, 7:30 PM vs", summary_text(card))
+        self.assertIn('alt="HOU"', card)
 
     def test_tapping_a_card_outside_its_buttons_opens_the_rule_applied_to_it(self):
         card = cards(self.page("/?teams=BOS&presets=blow"))["BOS"]
@@ -2778,7 +2825,7 @@ class PlayerSetupTest(PageServing):
         team_won["header"]["competitions"][0]["competitors"][1]["score"] = "100"
         player_won = tracked_game(points=22, minutes=20, state="post")
         self.assertEqual(shown(team_won), shown(player_won))
-        self.assertEqual(shown(team_won)[0], "vs BOS")  # the logo names DAL, so only the opponent reads
+        self.assertEqual(shown(team_won)[0], "vs")  # the logos name both teams, so neither reads
 
     def test_one_row_for_a_team_and_its_tracked_player(self):
         responses = player_responses(tracked_game(points=22, minutes=20),
@@ -2866,7 +2913,8 @@ class PlayerSetupTest(PageServing):
                                get=espn(responses)))["DAL"]
         dot = next(attrs for tag, attrs in tags(card) if "dot" in (attrs.get("class") or ""))
         self.assertEqual(dot["class"], "dot none")
-        self.assertEqual(summary_text(card), "vs BOS")  # the logo names DAL; opponent stays, no note
+        self.assertEqual(summary_text(card), "vs")  # the logos name both teams; opponent stays, no note
+        self.assertIn('alt="BOS"', card)
 
 
 @unittest.skipUnless(os.path.exists(f"{SEASON_CACHE}/schedule.json"),
@@ -3350,6 +3398,7 @@ class PreGameLineTest(unittest.TestCase):
         card = cards(body.decode())["DAL"]
         self.assertNotIn('class="dot none"', card)
         self.assertIn("<small>Pre-Game Line: DAL -4.5</small>", card)
+        self.assertIn('alt="HOU"', card)  # the opponent reads as its logo; the line keeps words
 
     def test_a_team_the_two_services_name_differently_shows_its_line(self):
         get = Counting(clippers_responses([odds_game("Los Angeles Clippers", -3.5, DENVER)]))

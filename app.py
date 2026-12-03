@@ -327,7 +327,9 @@ def team_row(group, today, today_games, get, fan, highlights, logos, words):
         event = next_event(schedule_for(abbreviation, get), abbreviation)
         if event is None:
             return {**row(group.name, detail="No more games scheduled."), "logo": logo, "pre_game_line": None}
-        return {**row(group.name, preview=preview_of(event, today, abbreviation)), "logo": logo,
+        preview = preview_of(event, today, abbreviation)
+        preview["logo"] = logos.get(preview["opponent"])
+        return {**row(group.name, preview=preview), "logo": logo,
                 "pre_game_line": words(event)}
     summary = get(f"{ESPN}/summary?event={game['id']}")
     answers = player_answers(summary, group.following, today, get)
@@ -336,8 +338,9 @@ def team_row(group, today, today_games, get, fan, highlights, logos, words):
     game_verdict, detail = combined_verdict([answer for answer, _ in answers])
     if game_verdict is None:
         detail = next((note for _, note in answers if note), None)
-    line = row(group.name, game_verdict=game_verdict, detail=detail,
-               opponent=opponent_of(game, abbreviation))
+    opponent = opponent_of(game, abbreviation)
+    opponent["logo"] = logos.get(opponent["opponent"])
+    line = row(group.name, game_verdict=game_verdict, detail=detail, opponent=opponent)
     line["highlights"] = highlights(game)
     line["logo"] = logo
     line["pre_game_line"] = words(game)
@@ -389,8 +392,9 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
                     if freemix.state_of(game) == "pre" and freemix.involves(game, abbreviation)),
                    None)
         if pre is not None:
-            line = row(group.name, detail="That game hasn't started yet.",
-                       opponent=freemix_opponent_of(pre, abbreviation))
+            pre_opponent = freemix_opponent_of(pre, abbreviation)
+            pre_opponent["logo"] = freemix.nba_logo(pre_opponent["opponent"])
+            line = row(group.name, detail="That game hasn't started yet.", opponent=pre_opponent)
             line["highlights"] = highlights.waiting()
             line["logo"] = logo
             line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(pre)
@@ -402,8 +406,9 @@ def freemix_team_row(group, today, today_games, history, fan, pre_game_lines=Non
     history.observe([game])
     moments = history.for_game(game["id"])
     game_verdict, detail = freemix.judge_game(game, moments, abbreviation, fan, pre_game_lines)
-    line = row(group.name, game_verdict=game_verdict, detail=detail,
-               opponent=freemix_opponent_of(game, abbreviation))
+    started_opponent = freemix_opponent_of(game, abbreviation)
+    started_opponent["logo"] = freemix.nba_logo(started_opponent["opponent"])
+    line = row(group.name, game_verdict=game_verdict, detail=detail, opponent=started_opponent)
     line["highlights"] = highlights.waiting()
     line["logo"] = logo
     line["pre_game_line"] = (pre_game_lines.words_for_balldontlie(game)

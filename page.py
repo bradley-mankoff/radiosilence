@@ -79,6 +79,7 @@ STYLE = """
   .card .actions { grid-column:1/-1; display:flex; flex-direction:row; gap:8px; }
   .card .actions > * { flex:1; }
   .card .logo { width:28px; height:28px; flex:none; }
+  .card .opp { width:1.1em; height:1.1em; vertical-align:-0.15em; }
   .watching { border:1px solid var(--line); background:var(--ink); color:var(--bg); border-radius:999px;
               padding:12px 16px; font-size:1rem; text-align:center; text-decoration:none;
               white-space:nowrap; }
@@ -352,11 +353,32 @@ def preview_words(preview):
     return f"{preview['day']}, {preview['time']} {where} {preview['opponent']}"
 
 
+def preview_markup(preview):
+    """The Next-game preview for the card: day, time, 'vs' or 'at' and the opponent's logo, whose alt
+    text names the abbreviation for a screen reader, or the abbreviation as text when no logo is known."""
+    where = "vs" if preview["home"] else "at"
+    logo = preview.get("logo")
+    if logo:
+        return (f"{escape(preview['day'])}, {escape(preview['time'])} {where} "
+                f'<img class="opp" src="{escape(logo)}" alt="{escape(preview["opponent"])}">')
+    return escape(preview_words(preview))
+
+
 def opponent_words(opponent):
     """A started game's opponent as the card shows it under the team: "vs ORL" at home, "at POR" away,
     by the abbreviation the setup chips use, with no day and no tip-off time."""
     where = "vs" if opponent["home"] else "at"
     return f"{where} {opponent['opponent']}"
+
+
+def opponent_markup(opponent):
+    """A started game's opponent for the card: 'vs' or 'at' followed by the opponent's logo, whose alt
+    text names the abbreviation for a screen reader, or the abbreviation as text when no logo is known."""
+    where = "vs" if opponent["home"] else "at"
+    logo = opponent.get("logo")
+    if logo:
+        return f'{where} <img class="opp" src="{escape(logo)}" alt="{escape(opponent["opponent"])}">'
+    return escape(opponent_words(opponent))
 
 
 def notice(text):
@@ -654,15 +676,18 @@ def card(row, picks, catchup_offered=True):
     if opponent:
         # A started game names its opponent whatever the Verdict, with the row's own words beside
         # it when there is no Verdict to carry them; the preview stays for games yet to tip off.
-        line = f"<small>{escape(opponent_words(opponent))}</small>"
+        line = f"<small>{opponent_markup(opponent)}</small>"
         if not verdict and row.get("detail"):
             line += f"<small>{escape(row['detail'])}</small>"
     elif verdict:
         line = ""
     else:
         # No game started: the Next-game preview or the row's own words under the name.
-        under = preview_words(preview) if preview else (row["detail"] or "")
-        line = f"<small>{escape(under)}</small>" if under else ""
+        if preview:
+            line = f"<small>{preview_markup(preview)}</small>"
+        else:
+            under = row["detail"] or ""
+            line = f"<small>{escape(under)}</small>" if under else ""
     # The Pre-Game Line stays under the name before and after tip-off, beside the Verdict when there is one.
     pregame = row.get("pre_game_line")
     pregame_line = f"<small>Pre-Game Line: {escape(pregame)}</small>" if pregame else ""
