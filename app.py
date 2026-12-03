@@ -33,8 +33,8 @@ import pre_game_line
 import presets
 from catchup import TIP_OFF, catch_up, moment_seconds
 from judging import (ESPN, TEAM_LIST, combined_verdict, espn_abbreviation, espn_abbreviations,
-                     espn_logos, next_event, preview_of, row, schedule_for, start_time, started_game,
-                     team_key, unknown_row, verdict)
+                     espn_logos, next_event, opponent_of, preview_of, row, schedule_for, start_time,
+                     started_game, team_key, unknown_row, verdict)
 
 CACHE_SECONDS = 30  # one ESPN fetch per URL per cycle; the page refreshes every 60 seconds
 TEAM_LIST_SECONDS = 24 * 60 * 60  # ESPN's team list changes only between seasons
@@ -335,7 +335,8 @@ def team_row(group, today, today_games, get, fan, highlights, logos, words):
     game_verdict, detail = combined_verdict([answer for answer, _ in answers])
     if game_verdict is None:
         detail = next((note for _, note in answers if note), None)
-    line = row(group.name, game_verdict=game_verdict, detail=detail)
+    line = row(group.name, game_verdict=game_verdict, detail=detail,
+               opponent=opponent_of(game, abbreviation))
     line["highlights"] = highlights(game)
     line["logo"] = logo
     line["pre_game_line"] = words(game)
