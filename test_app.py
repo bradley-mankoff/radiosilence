@@ -3045,7 +3045,7 @@ class FreeMixTeamsOnlyTest(unittest.TestCase):
         self.assertIn("does not offer", error)
         self.assertIn("catch-up", error)
 
-    def test_catch_up_screen_says_this_copy_does_not_offer_the_catch_up_view(self):
+    def test_catchup_screen_says_this_copy_does_not_offer_the_catch_up_view(self):
         page = self.free_mix_page("/?catchup=DAL&teams=DAL")
         self.assertIn("does not offer", words(page))
         self.assertIn("catch-up", words(page))

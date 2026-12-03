@@ -378,6 +378,9 @@ def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
                 return page.catchup_notice(picks._replace(following=()), CATCHUP_REFUSAL)
             return page.catchup_notice(picks, notice)
         return catchup_page(catchup_team, params, picks, now, get)
+    if teams_only():
+        # A tracked player still saved on the phone is ignored, so only teams decide the screen.
+        picks = picks._replace(following=())
     showing_setup = "setup" in params or not (picks.teams or picks.following)
     if notice is None:
         try:
@@ -387,8 +390,6 @@ def root_page(query, now, get, reels=None, notice=None, pre_game_lines=None):
         except ESPN_UNREACHABLE as error:  # say so plainly; a missing answer must not look like a Verdict
             notice = espn_outage(error)
     if teams_only():
-        picks = picks._replace(following=())
-        showing_setup = "setup" in params or not picks.teams
         if showing_setup:
             return page.setup_screen(list(TEAMS_ONLY_TEAMS), picks, notice_text=notice,
                                      players_offered=False)

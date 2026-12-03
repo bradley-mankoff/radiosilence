@@ -630,9 +630,12 @@ def card(row, picks, catchup_offered=True):
     # The logo names the team for a screen reader, so a card with one shows no name as text; without one, it stays.
     badge = f'<img class="logo" src="{escape(logo)}" alt="{team}">' if logo else ""
     name = "" if logo else team
-    watch = (f'<a class="watching" href="'
-             f'{escape(page_href(picks, catchup_team=row["team"]))}">'
-             f'I\'m watching</a>' if catchup_offered else "")
+    if catchup_offered:
+        watch = (f'<a class="watching" href="'
+                 f'{escape(page_href(picks, catchup_team=row["team"]))}">'
+                 f'I\'m watching</a>')
+    else:
+        watch = ""
     verdict, preview = row["verdict"], row["next_game"]
     if verdict:
         dot = (f'<span class="dot {DOT_CLASSES[verdict]}" role="img" '
